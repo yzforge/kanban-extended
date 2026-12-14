@@ -1,10 +1,27 @@
+<div align="center">
+
 # Kanban Plus
 
-[中文说明 (Chinese README)](./README_zh.md)
+**Single-file Markdown project management for Obsidian — Board, 2D Priority Swimlanes, Inline Table, and Lite Timeline on one clean `.md` file.**
+
+[![Release](https://img.shields.io/github/v/release/yzforge/kanban-plus?style=flat-square&color=6366f1)](https://github.com/yzforge/kanban-plus/releases)
+[![Obsidian](https://img.shields.io/badge/Obsidian-1.5%2B-7c3aed?style=flat-square)](https://obsidian.md)
+[![License: GPL v3](https://img.shields.io/badge/License-GPL--3.0-10b981?style=flat-square)](./LICENSE.md)
+
+**English** &nbsp;·&nbsp; [简体中文](./README_zh.md)
+
+[Features](#key-features) &nbsp;·&nbsp; [Markdown Syntax](#markdown-syntax) &nbsp;·&nbsp; [Installation](#installation) &nbsp;·&nbsp; [Development](#development) &nbsp;·&nbsp; [License](#attribution--license)
+
+</div>
+
+---
 
 **Kanban Plus** is a lightweight, single-file Markdown project management plugin for Obsidian — combining a modern **Kanban Board**, **2D Priority Swimlanes**, **Inline-Editable Table**, and **Lite Timeline** on top of one clean, human-readable `.md` file.
 
 Built as an actively maintained derivative of [`obsidian-kanban`](https://github.com/community-archive/obsidian-kanban) (originally created by [mgmeyers](https://github.com/mgmeyers)).
+
+> [!IMPORTANT]
+> Both **Kanban Plus** and the original **Kanban** (`obsidian-kanban`) register views for `kanban-plugin: board`. Please **disable the original Kanban plugin** before enabling Kanban Plus. All your existing board `.md` files will open directly in Kanban Plus with zero migration required.
 
 ---
 
@@ -44,7 +61,7 @@ Kanban Plus uses clean, human-readable extensions on top of standard `obsidian-k
 
 ### Example `.md` File
 
-```markdown
+````markdown
 ---
 kanban-plugin: board
 ---
@@ -73,13 +90,7 @@ kanban-plugin: board
 {"kanban-plugin":"board","view-mode":"swimlane","hide-empty-swimlanes":true}
 ```
 %%
-```
-
----
-
-## Coexistence with Original `obsidian-kanban`
-
-> **Important:** Both **Kanban Plus** and the original **Kanban** (`obsidian-kanban`) register views for `kanban-plugin: board`. Please **disable the original Kanban plugin** before enabling Kanban Plus. All your existing board `.md` files will open directly in Kanban Plus with zero migration required.
+````
 
 ---
 

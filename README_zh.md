@@ -1,10 +1,27 @@
+<div align="center">
+
 # Kanban Plus
 
-[English README](./README.md)
+**面向个人开发者的单文件 Obsidian 项目管理插件 —— 一份纯 Markdown 文件，实时联动看板、二维优先级泳道、可编辑表格与轻量时间轴。**
+
+[![Release](https://img.shields.io/github/v/release/yzforge/kanban-plus?style=flat-square&color=6366f1)](https://github.com/yzforge/kanban-plus/releases)
+[![Obsidian](https://img.shields.io/badge/Obsidian-1.5%2B-7c3aed?style=flat-square)](https://obsidian.md)
+[![License: GPL v3](https://img.shields.io/badge/License-GPL--3.0-10b981?style=flat-square)](./LICENSE.md)
+
+[English](./README.md) &nbsp;·&nbsp; **简体中文**
+
+[核心特性](#核心特性) &nbsp;·&nbsp; [Markdown 语法](#单文件-markdown-语法约定) &nbsp;·&nbsp; [安装方式](#安装方式) &nbsp;·&nbsp; [本地开发](#本地开发) &nbsp;·&nbsp; [开源协议](#致谢与开源协议)
+
+</div>
+
+---
 
 **Kanban Plus** 是一款面向个人开发者的单文件轻量 Obsidian 项目管理插件——基于同一份干净可读的纯 Markdown 文件，同时派生 **现代看板 + 二维优先级泳道 + 可编辑表格 + 轻量时间轴** 四种视图。
 
 本项目基于 [mgmeyers](https://github.com/mgmeyers) 原创的开源插件 [`obsidian-kanban`](https://github.com/community-archive/obsidian-kanban)（GPL-3.0）进行二次开发与深度精简。
+
+> [!IMPORTANT]
+> 本插件与原版 **Kanban**（`obsidian-kanban`）都会接管 `kanban-plugin: board` 视图。启用 **Kanban Plus** 前请先**停用原版 Kanban 插件**；你已有的所有看板 `.md` 文件无需迁移即可直接打开。
 
 ---
 
@@ -42,7 +59,7 @@
 
 ### 示例文件
 
-```markdown
+````markdown
 ---
 kanban-plugin: board
 ---
@@ -71,13 +88,7 @@ kanban-plugin: board
 {"kanban-plugin":"board","view-mode":"swimlane","hide-empty-swimlanes":true}
 ```
 %%
-```
-
----
-
-## 与原版 `obsidian-kanban` 共存说明
-
-> **注意**：本插件与原版 `Kanban`（`obsidian-kanban`）都会接管 `kanban-plugin: board` 视图。启用 **Kanban Plus** 前请先**停用原版 Kanban 插件**；你已有的所有看板 `.md` 文件无需迁移即可直接打开。
+````
 
 ---
 
@@ -95,6 +106,23 @@ kanban-plugin: board
 1. 前往 [GitHub Releases](https://github.com/yzforge/kanban-plus/releases) 下载最新版的 `main.js`、`manifest.json`、`styles.css`。
 2. 放入 `<你的仓库>/.obsidian/plugins/kanban-plus/` 目录。
 3. 重载 Obsidian 并在插件列表中启用 **Kanban Plus**。
+
+---
+
+## 本地开发
+
+```bash
+npm install
+npm test          # 运行单元测试
+npm run typecheck # 运行 TypeScript 类型检查
+npm run build     # 构建生产产物 main.js 与 styles.css
+```
+
+一键部署到本地 Obsidian 仓库：
+
+```bash
+OBSIDIAN_PLUGIN_DIR="/path/to/vault/.obsidian/plugins/kanban-plus" npm run build:deploy
+```
 
 ---
 

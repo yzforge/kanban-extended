@@ -321,11 +321,11 @@ export const SwimlaneBoard = memo(function SwimlaneBoard({
   // Build matrix: matrix[rowKey][laneIndex] -> CellEntry[]
   const { matrix, rowCounts, laneCounts } = useMemo(() => {
     const nextMatrix: Record<SwimlaneRowKey, CellEntry[][]> = {
-      P0: lanes.map(() => []),
-      P1: lanes.map(() => []),
-      P2: lanes.map(() => []),
-      P3: lanes.map(() => []),
-      NONE: lanes.map(() => []),
+      P0: lanes.map<CellEntry[]>(() => []),
+      P1: lanes.map<CellEntry[]>(() => []),
+      P2: lanes.map<CellEntry[]>(() => []),
+      P3: lanes.map<CellEntry[]>(() => []),
+      NONE: lanes.map<CellEntry[]>(() => []),
     };
     const nextRowCounts: Record<SwimlaneRowKey, number> = {
       P0: 0,

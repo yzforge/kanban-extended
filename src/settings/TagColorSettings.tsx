@@ -15,7 +15,7 @@ import { Icon } from '../components/Icon/Icon';
 import { c, generateInstanceId } from '../components/helpers';
 import { TagColor, TagColorSetting, TagColorSettingTemplate } from '../components/types';
 import { getParentBodyElement } from '../dnd/util/getWindow';
-import { t } from '../lang/helpers';
+import { bi, t } from '../lang/helpers';
 
 interface ItemProps {
   defaultColors: { color: string; backgroundColor: string };
@@ -103,7 +103,7 @@ function Item({ tagColorKey, deleteKey, updateKey, defaultColors }: ItemProps) {
               <div className={c('setting-item-label')}>{t('Tag')}</div>
               <input
                 type="text"
-                placeholder="#tag"
+                placeholder={bi('#标签', '#tag')}
                 value={tagColorKey.tagKey}
                 onChange={(e) => {
                   const val = e.currentTarget.value;

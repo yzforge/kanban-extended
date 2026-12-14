@@ -1,7 +1,7 @@
 import { EditorView } from '@codemirror/view';
 import { Dispatch, StateUpdater, useContext, useRef } from 'preact/hooks';
 import useOnclickOutside from 'react-cool-onclickoutside';
-import { t } from 'src/lang/helpers';
+import { bi } from 'src/lang/helpers';
 
 import { MarkdownEditor, allowNewLine } from '../Editor/MarkdownEditor';
 import { getDropAction } from '../Editor/helpers';
@@ -47,7 +47,7 @@ export function ItemForm({ addItems, editState, setEditState, hideButton }: Item
             editorRef={editorRef}
             editState={{ x: 0, y: 0 }}
             className={c('item-input')}
-            placeholder={t('Card title...')}
+            placeholder={bi('输入任务标题...', 'Enter task title...')}
             onEnter={(cm, mod, shift) => {
               if (!allowNewLine(stateManager, mod, shift)) {
                 createItem(cm.state.doc.toString());
@@ -77,7 +77,7 @@ export function ItemForm({ addItems, editState, setEditState, hideButton }: Item
           }
         }}
       >
-        <span className={c('item-button-plus')}>+</span> {t('Add a card')}
+        <span className={c('item-button-plus')}>+</span> {bi('添加卡片', 'Add a card')}
       </button>
     </div>
   );

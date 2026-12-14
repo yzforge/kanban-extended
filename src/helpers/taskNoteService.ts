@@ -1,0 +1,183 @@
+import { Notice, TFile, TFolder, normalizePath } from 'obsidian';
+import { StateManager } from 'src/StateManager';
+import { applyTemplate } from 'src/components/helpers';
+import { Item } from 'src/components/types';
+import { Path } from 'src/dnd/types';
+import { bi, getLocaleCode } from 'src/lang/helpers';
+import { defaultDateTrigger } from 'src/settingHelpers';
+
+import { BoardModifiers } from './boardModifiers';
+import {
+  buildDefaultTaskNoteContent,
+  linkTaskTitleInRawTitle,
+  sanitizeTaskNoteFileName,
+} from './taskMetadata';
+
+export type TaskNoteOpenMode = 'split' | 'tab';
+
+async function ensureFolderPath(stateManager: StateManager, folderPath: string): Promise<TFolder | null> {
+  const normalized = normalizePath(folderPath);
+  if (!normalized || normalized === '/') {
+    return stateManager.app.vault.getRoot();
+  }
+
+  const existing = stateManager.app.vault.getAbstractFileByPath(normalized);
+  if (existing instanceof TFolder) {
+    return existing;
+  }
+
+  const segments = normalized.split('/').filter(Boolean);
+  let current = '';
+  for (const seg of segments) {
+    current = current ? `${current}/${seg}` : seg;
+    const node = stateManager.app.vault.getAbstractFileByPath(current);
+    if (!node) {
+      await stateManager.app.vault.createFolder(current);
+    }
+  }
+
+  const created = stateManager.app.vault.getAbstractFileByPath(normalized);
+  return created instanceof TFolder ? created : null;
+}
+
+function resolveExistingLinkedFile(stateManager: StateManager, item: Item): TFile | null {
+  if (item.data.metadata.file instanceof TFile) {
+    return item.data.metadata.file;
+  }
+  const accessor = item.data.metadata.fileAccessor;
+  if (accessor?.target) {
+    const dest = stateManager.app.metadataCache.getFirstLinkpathDest(
+      accessor.target,
+      stateManager.file.path
+    );
+    if (dest instanceof TFile) return dest;
+  }
+  return null;
+}
+
+async function openFileInPreferredLeaf(
+  stateManager: StateManager,
+  file: TFile,
+  openMode: TaskNoteOpenMode
+) {
+  const leaf =
+    openMode === 'tab'
+      ? stateManager.app.workspace.getLeaf('tab')
+      : stateManager.app.workspace.getLeaf('split', 'vertical');
+
+  await leaf.openFile(file);
+  stateManager.app.workspace.setActiveLeaf(leaf, { focus: true });
+}
+
+export function getLinkedTaskNote(stateManager: StateManager, item: Item): TFile | null {
+  return resolveExistingLinkedFile(stateManager, item);
+}
+
+export async function createOrOpenTaskDetailNote(params: {
+  stateManager: StateManager;
+  boardModifiers: BoardModifiers;
+  item: Item;
+  path: Path;
+  laneTitle?: string;
+}): Promise<TFile | null> {
+  const { stateManager, boardModifiers, item, path, laneTitle } = params;
+  const openMode = (stateManager.getSetting('task-note-open-mode') as TaskNoteOpenMode) || 'split';
+
+  // 1. If already linked to an existing Markdown note, open it directly
+  const existingLinked = resolveExistingLinkedFile(stateManager, item);
+  if (existingLinked) {
+    await openFileInPreferredLeaf(stateManager, existingLinked, openMode);
+    return existingLinked;
+  }
+
+  const locale = getLocaleCode();
+  const dateTrigger = (stateManager.getSetting('date-trigger') as string) || defaultDateTrigger;
+  const cleanFileName = sanitizeTaskNoteFileName(item.data.titleRaw, dateTrigger, locale);
+
+  // 2. Resolve target folder: sibling subfolder under current board folder by default
+  const rawSubfolder = stateManager.getSetting('task-note-subfolder');
+  const resolvedSubfolder =
+    typeof rawSubfolder === 'string'
+      ? rawSubfolder.trim().replace(/\{board\}/g, stateManager.file.basename)
+      : 'tasks';
+
+  let targetFolder: TFolder | null = null;
+  if (resolvedSubfolder) {
+    const boardParentPath = stateManager.file.parent?.path || '';
+    const combinedPath = boardParentPath
+      ? `${boardParentPath}/${resolvedSubfolder}`
+      : resolvedSubfolder;
+    targetFolder = await ensureFolderPath(stateManager, combinedPath);
+  } else {
+    const legacyFolder = stateManager.getSetting('new-note-folder') as string | undefined;
+    if (legacyFolder) {
+      targetFolder = await ensureFolderPath(stateManager, legacyFolder);
+    } else {
+      targetFolder = stateManager.app.fileManager.getNewFileParent(stateManager.file.path);
+    }
+  }
+
+  if (!targetFolder) {
+    new Notice(
+      bi(
+        '无法创建任务详情文件夹，请检查路径设置',
+        'Failed to create task note folder. Please check your folder setting.'
+      )
+    );
+    return null;
+  }
+
+  const targetFilePath = normalizePath(
+    targetFolder.path && targetFolder.path !== '/'
+      ? `${targetFolder.path}/${cleanFileName}.md`
+      : `${cleanFileName}.md`
+  );
+
+  const newNoteTemplatePath = stateManager.getSetting('new-note-template') as string | undefined;
+
+  let targetFile: TFile;
+  const existingAtPath = stateManager.app.vault.getAbstractFileByPath(targetFilePath);
+
+  if (existingAtPath instanceof TFile) {
+    // Reuse existing file cleanly without overwriting
+    targetFile = existingAtPath;
+    await openFileInPreferredLeaf(stateManager, targetFile, openMode);
+    new Notice(
+      bi(`已关联已有详情文档：${targetFile.basename}`, `Linked existing task note: ${targetFile.basename}`)
+    );
+  } else {
+    const initialContent = newNoteTemplatePath
+      ? ''
+      : buildDefaultTaskNoteContent({
+          title: cleanFileName,
+          boardBasename: stateManager.file.basename,
+          status: laneTitle,
+          priority: item.data.metadata.priority,
+          startDateStr: item.data.metadata.startDateStr,
+          dueDateStr: item.data.metadata.dueDateStr,
+          tags: item.data.metadata.tags,
+          locale,
+        });
+
+    targetFile = await stateManager.app.vault.create(targetFilePath, initialContent);
+    await openFileInPreferredLeaf(stateManager, targetFile, openMode);
+
+    if (newNoteTemplatePath) {
+      await applyTemplate(stateManager, newNoteTemplatePath);
+    }
+
+    new Notice(bi(`已创建详情文档：${targetFile.path}`, `Created task note: ${targetFile.path}`));
+  }
+
+  // 3. Losslessly convert task title into clickable link while keeping priority, dates, tags & blockId
+  const markdownLink = stateManager.app.fileManager.generateMarkdownLink(
+    targetFile,
+    stateManager.file.path,
+    undefined,
+    cleanFileName
+  );
+  const nextTitleRaw = linkTaskTitleInRawTitle(item.data.titleRaw, markdownLink, dateTrigger);
+  boardModifiers.updateItem(path, stateManager.updateItemContent(item, nextTitleRaw));
+
+  return targetFile;
+}

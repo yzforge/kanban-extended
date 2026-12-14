@@ -42,7 +42,7 @@ function extractSettingsFooter(md: string) {
   let settingsEnd = -1;
 
   for (let i = md.length - 1; i >= 0; i--) {
-    if (!hasEntered && /[`%\n\r]/.test(md[i])) {
+    if (!hasEntered && /[`%\n\r\s]/.test(md[i])) {
       if (md[i] === '`') {
         openTickCount++;
 
@@ -57,9 +57,16 @@ function extractSettingsFooter(md: string) {
     }
 
     if (md[i] === '`' && md[i - 1] === '`' && md[i - 2] === '`' && /[\r\n]/.test(md[i - 3])) {
-      return JSON.parse(md.slice(i + 1, settingsEnd).trim());
+      let rawBlock = md.slice(i + 1, settingsEnd).trim();
+      const jsonStart = rawBlock.indexOf('{');
+      if (jsonStart > 0) {
+        rawBlock = rawBlock.slice(jsonStart);
+      }
+      return JSON.parse(rawBlock);
     }
   }
+
+  return {};
 }
 
 function getExtensions(stateManager: StateManager) {

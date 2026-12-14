@@ -6,6 +6,16 @@ import { KanbanView } from './KanbanView';
 import { KanbanSettings, SettingRetrievers } from './Settings';
 import { getDefaultDateFormat, getDefaultTimeFormat } from './components/helpers';
 import { Board, BoardTemplate, Item } from './components/types';
+import { Path } from './dnd/types';
+import { getEntityFromPath, moveEntity, updateParentEntity } from './dnd/util/data';
+import {
+  PriorityLevel,
+  getDefaultPresetTags,
+  isCompletedLane,
+  setPriorityInRawTitle,
+  updateTaskRawTitle,
+} from './helpers/taskMetadata';
+import { getLocaleCode } from './lang/helpers';
 import { ListFormat } from './parsers/List';
 import { BaseFormat, frontmatterKey, shouldRefreshBoard } from './parsers/common';
 import { getTaskStatusDone } from './parsers/helpers/inlineMetadata';
@@ -232,6 +242,17 @@ export class StateManager {
 
     this.compiledSettings = {
       [frontmatterKey]: this.getSettingRaw(frontmatterKey, suppliedSettings) || 'board',
+      'view-mode': this.getSettingRaw('view-mode', suppliedSettings) || 'board',
+      'hide-empty-swimlanes':
+        this.getSettingRaw('hide-empty-swimlanes', suppliedSettings) ?? true,
+      'timeline-scale': this.getSettingRaw('timeline-scale', suppliedSettings) || 'day',
+      'preset-tags': this.getSettingRaw('preset-tags', suppliedSettings) || [
+        ...getDefaultPresetTags(getLocaleCode()),
+      ],
+      'task-note-subfolder':
+        this.getSettingRaw('task-note-subfolder', suppliedSettings) ?? 'tasks',
+      'task-note-open-mode':
+        this.getSettingRaw('task-note-open-mode', suppliedSettings) || 'split',
       'date-format': dateFormat,
       'date-display-format': dateDisplayFormat,
       'date-time-display-format': dateDisplayFormat + ' ' + timeFormat,
@@ -241,8 +262,8 @@ export class StateManager {
       'time-format': timeFormat,
       'time-trigger': this.getSettingRaw('time-trigger', suppliedSettings) || defaultTimeTrigger,
       'link-date-to-daily-note': this.getSettingRaw('link-date-to-daily-note', suppliedSettings),
-      'move-dates': this.getSettingRaw('move-dates', suppliedSettings),
-      'move-tags': this.getSettingRaw('move-tags', suppliedSettings),
+      'move-dates': this.getSettingRaw('move-dates', suppliedSettings) ?? true,
+      'move-tags': this.getSettingRaw('move-tags', suppliedSettings) ?? true,
       'move-task-metadata': this.getSettingRaw('move-task-metadata', suppliedSettings),
       'metadata-keys': metadataKeys,
       'archive-date-separator': this.getSettingRaw('archive-date-separator') || '',
@@ -252,12 +273,13 @@ export class StateManager {
       'show-view-as-markdown':
         this.getSettingRaw('show-view-as-markdown', suppliedSettings) ?? true,
       'show-board-settings': this.getSettingRaw('show-board-settings', suppliedSettings) ?? true,
+      'show-checkboxes': this.getSettingRaw('show-checkboxes', suppliedSettings) ?? true,
       'show-search': this.getSettingRaw('show-search', suppliedSettings) ?? true,
       'show-set-view': this.getSettingRaw('show-set-view', suppliedSettings) ?? true,
       'tag-colors': this.getSettingRaw('tag-colors', suppliedSettings) ?? [],
       'tag-sort': this.getSettingRaw('tag-sort', suppliedSettings) ?? [],
       'date-colors': this.getSettingRaw('date-colors', suppliedSettings) ?? [],
-      'tag-action': this.getSettingRaw('tag-action', suppliedSettings) ?? 'obsidian',
+      'tag-action': this.getSettingRaw('tag-action', suppliedSettings) ?? 'kanban',
     };
   }
 
@@ -426,5 +448,220 @@ export class StateManager {
 
   updateItemContent(item: Item, content: string) {
     return this.parser.updateItemContent(item, content);
+  }
+
+  updateBoardSetting<K extends keyof KanbanSettings>(key: K, value: KanbanSettings[K]) {
+    this.setState((board) => {
+      if (!board) return board;
+      return update(board, {
+        data: {
+          settings: {
+            [key]: { $set: value },
+          },
+        },
+      });
+    });
+  }
+
+  updateItemMetadata(
+    path: Path,
+    updates: {
+      titleFirstLine?: string;
+      laneIndex?: number;
+      priority?: PriorityLevel | null;
+      startDateStr?: string | null;
+      dueDateStr?: string | null;
+      tags?: string[];
+      completed?: boolean;
+    }
+  ) {
+    const dateTrigger = (this.getSetting('date-trigger') as string) || defaultDateTrigger;
+    this.setState((board) => {
+      const item = getEntityFromPath(board, path) as Item;
+      if (!item) return board;
+
+      const nextTitleRaw = updateTaskRawTitle(
+        item.data.titleRaw,
+        {
+          titleFirstLine: updates.titleFirstLine,
+          priority: updates.priority,
+          startDateStr: updates.startDateStr,
+          dueDateStr: updates.dueDateStr,
+          tags: updates.tags,
+        },
+        dateTrigger
+      );
+
+      let nextItem = item;
+      if (updates.completed !== undefined && updates.completed !== item.data.checked) {
+        nextItem = update(nextItem, {
+          data: {
+            checked: { $set: updates.completed },
+            checkChar: { $set: updates.completed ? getTaskStatusDone() : ' ' },
+          },
+        });
+      }
+
+      nextItem = this.updateItemContent(nextItem, nextTitleRaw);
+
+      let nextBoard = updateParentEntity(board, path, {
+        children: {
+          [path[path.length - 1]]: {
+            $set: nextItem,
+          },
+        },
+      });
+
+      if (
+        updates.laneIndex !== undefined &&
+        updates.laneIndex !== path[0] &&
+        nextBoard.children[updates.laneIndex]
+      ) {
+        const srcLane = nextBoard.children[path[0]];
+        const destLane = nextBoard.children[updates.laneIndex];
+        const srcIsDone = isCompletedLane(srcLane?.data.title, srcLane?.data.shouldMarkItemsComplete);
+        const destIsDone = isCompletedLane(destLane.data.title, destLane.data.shouldMarkItemsComplete);
+        const destPath: Path = [updates.laneIndex, destLane.children.length];
+        nextBoard = moveEntity(nextBoard, path, destPath, (entity: Item) => {
+          if (updates.completed === undefined && srcIsDone !== destIsDone) {
+            return update(entity, {
+              data: {
+                checked: { $set: destIsDone },
+                checkChar: { $set: destIsDone ? getTaskStatusDone() : ' ' },
+              },
+            });
+          }
+          return entity;
+        });
+      }
+
+      return nextBoard;
+    });
+  }
+
+  moveItemWithPriority(
+    fromPath: Path,
+    toLaneIndex: number,
+    toItemIndex: number,
+    targetPriority: PriorityLevel | null
+  ) {
+    const dateTrigger = (this.getSetting('date-trigger') as string) || defaultDateTrigger;
+    this.setState((board) => {
+      const item = getEntityFromPath(board, fromPath) as Item;
+      const destLane = board.children[toLaneIndex];
+      if (!item || !destLane) return board;
+
+      const nextTitleRaw = setPriorityInRawTitle(item.data.titleRaw, targetPriority, dateTrigger);
+      let nextItem = this.updateItemContent(item, nextTitleRaw);
+
+      const srcLane = board.children[fromPath[0]];
+      if (srcLane !== destLane) {
+        const srcIsDone = isCompletedLane(srcLane?.data.title, srcLane?.data.shouldMarkItemsComplete);
+        const destIsDone = isCompletedLane(destLane.data.title, destLane.data.shouldMarkItemsComplete);
+        if (destIsDone && !nextItem.data.checked) {
+          nextItem = update(nextItem, {
+            data: {
+              checked: { $set: true },
+              checkChar: { $set: getTaskStatusDone() },
+            },
+          });
+        } else if (srcIsDone && !destIsDone && nextItem.data.checked) {
+          nextItem = update(nextItem, {
+            data: {
+              checked: { $set: false },
+              checkChar: { $set: ' ' },
+            },
+          });
+        }
+      }
+
+      const clampedIndex = Math.max(0, Math.min(toItemIndex, destLane.children.length));
+      const updatedBoard = updateParentEntity(board, fromPath, {
+        children: {
+          [fromPath[fromPath.length - 1]]: {
+            $set: nextItem,
+          },
+        },
+      });
+
+      if (fromPath[0] === toLaneIndex && fromPath[1] === clampedIndex) {
+        return updatedBoard;
+      }
+
+      return moveEntity(updatedBoard, fromPath, [toLaneIndex, clampedIndex]);
+    });
+  }
+
+  restoreArchivedItem(archiveIndex: number, targetLaneIndex: number) {
+    this.setState((board) => {
+      if (!board) return board;
+      const item = board.data.archive[archiveIndex];
+      const destLane = board.children[targetLaneIndex];
+      if (!item || !destLane) return board;
+
+      return update(board, {
+        data: {
+          archive: {
+            $splice: [[archiveIndex, 1]],
+          },
+        },
+        children: {
+          [targetLaneIndex]: {
+            children: {
+              $push: [item],
+            },
+          },
+        },
+      });
+    });
+  }
+
+  restoreAllArchivedItems(targetLaneIndex: number) {
+    this.setState((board) => {
+      if (!board || !board.data.archive.length || !board.children[targetLaneIndex]) {
+        return board;
+      }
+      const itemsToRestore = [...board.data.archive];
+      return update(board, {
+        data: {
+          archive: {
+            $set: [],
+          },
+        },
+        children: {
+          [targetLaneIndex]: {
+            children: {
+              $push: itemsToRestore,
+            },
+          },
+        },
+      });
+    });
+  }
+
+  deleteArchivedItem(archiveIndex: number) {
+    this.setState((board) => {
+      if (!board || !board.data.archive[archiveIndex]) return board;
+      return update(board, {
+        data: {
+          archive: {
+            $splice: [[archiveIndex, 1]],
+          },
+        },
+      });
+    });
+  }
+
+  clearArchive() {
+    this.setState((board) => {
+      if (!board || !board.data.archive.length) return board;
+      return update(board, {
+        data: {
+          archive: {
+            $set: [],
+          },
+        },
+      });
+    });
   }
 }

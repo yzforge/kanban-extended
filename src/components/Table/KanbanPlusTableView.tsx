@@ -1,0 +1,631 @@
+import classcat from 'classcat';
+import { memo, useCallback, useContext, useMemo, useState } from 'preact/compat';
+import { StateManager } from 'src/StateManager';
+import {
+  SortDirection,
+  SortableTaskRow,
+  TableSortField,
+  sortTaskRows,
+} from 'src/helpers/tableAndTimeline';
+import {
+  PRIORITY_LEVELS,
+  PriorityLevel,
+  getDateUrgency,
+  getDefaultPresetTags,
+  getSemanticStatusTone,
+  getSemanticTagTone,
+  mergeBoardAndPresetTags,
+  normalizeOrdinaryTag,
+  stripStructuredMetadataFromFirstLine,
+  updateTaskRawTitle,
+} from 'src/helpers/taskMetadata';
+import { createOrOpenTaskDetailNote, getLinkedTaskNote } from 'src/helpers/taskNoteService';
+import { bi, getLocaleCode } from 'src/lang/helpers';
+import { defaultDateTrigger } from 'src/settingHelpers';
+
+import { Icon } from '../Icon/Icon';
+import { ItemCheckbox } from '../Item/ItemCheckbox';
+import { MarkdownRenderer } from '../MarkdownRenderer/MarkdownRenderer';
+import { KanbanContext, SearchContext } from '../context';
+import { c, collectBoardTagCounts } from '../helpers';
+import { Board, Item } from '../types';
+
+export interface KanbanPlusTableViewProps {
+  boardData: Board;
+  stateManager: StateManager;
+  onCreateTask: (laneIndex: number, rawTitle: string, completed: boolean) => void;
+}
+
+interface TableRowEntry extends SortableTaskRow {
+  item: Item;
+  laneTitle: string;
+  shouldMarkItemsComplete: boolean;
+}
+
+export const KanbanPlusTableView = memo(function KanbanPlusTableView({
+  boardData,
+  stateManager,
+  onCreateTask,
+}: KanbanPlusTableViewProps) {
+  const { boardModifiers, openTaskModal } = useContext(KanbanContext);
+  const search = useContext(SearchContext);
+
+  const [sortField, setSortField] = useState<TableSortField>('none');
+  const [sortDir, setSortDir] = useState<SortDirection>('asc');
+
+  // Quick-add row state
+  const [newTitle, setNewTitle] = useState('');
+  const [newLaneIdx, setNewLaneIdx] = useState(0);
+  const [newPriority, setNewPriority] = useState<PriorityLevel | ''>('');
+  const [newStartDate, setNewStartDate] = useState('');
+  const [newDueDate, setNewDueDate] = useState('');
+  const [dateWarning, setDateWarning] = useState('');
+  const [editingTagRowId, setEditingTagRowId] = useState<string | null>(null);
+  const [inlineTagDraft, setInlineTagDraft] = useState('');
+
+  const lanes = boardData.children;
+  const dateTrigger = (stateManager.getSetting('date-trigger') as string) || defaultDateTrigger;
+
+  const presetTags = (stateManager.useSetting('preset-tags') as string[] | undefined) || [
+    ...getDefaultPresetTags(getLocaleCode()),
+  ];
+
+  const boardTags = useMemo(() => {
+    const sortedBoard = collectBoardTagCounts(boardData).map(([tag]) => tag);
+    return mergeBoardAndPresetTags(sortedBoard, presetTags);
+  }, [boardData, presetTags]);
+
+  const handleHeaderSort = useCallback(
+    (field: TableSortField) => {
+      if (sortField !== field) {
+        setSortField(field);
+        setSortDir('asc');
+      } else if (sortDir === 'asc') {
+        setSortDir('desc');
+      } else {
+        setSortField('none');
+        setSortDir('asc');
+      }
+    },
+    [sortField, sortDir]
+  );
+
+  const rows = useMemo(() => {
+    const flat: TableRowEntry[] = [];
+    lanes.forEach((lane, laneIndex) => {
+      lane.children.forEach((item, laneItemIndex) => {
+        if (search?.isFiltering && !search.items.has(item)) {
+          return;
+        }
+        flat.push({
+          item,
+          laneIndex,
+          laneItemIndex,
+          laneTitle: lane.data.title,
+          shouldMarkItemsComplete: !!lane.data.shouldMarkItemsComplete,
+          title: stripStructuredMetadataFromFirstLine(item.data.titleRaw, dateTrigger),
+          priority: item.data.metadata.priority ?? null,
+          startDateStr: item.data.metadata.startDateStr ?? null,
+          dueDateStr: item.data.metadata.dueDateStr ?? null,
+        });
+      });
+    });
+
+    return sortTaskRows(flat, sortField, sortDir);
+  }, [lanes, search, dateTrigger, sortField, sortDir]);
+
+  const handleQuickAddSubmit = useCallback(
+    (e?: Event) => {
+      e?.preventDefault();
+      const trimmed = newTitle.trim();
+      if (!trimmed || lanes.length === 0) return;
+
+      const safeLaneIdx = Math.max(0, Math.min(newLaneIdx, lanes.length - 1));
+      const start = newStartDate.trim() || null;
+      const due = newDueDate.trim() || null;
+      if (start && due && start > due) {
+        setDateWarning(bi('开始日期不能晚于截止日期', 'Start date cannot be later than due date'));
+        return;
+      }
+
+      const raw = updateTaskRawTitle(
+        trimmed,
+        {
+          priority: newPriority || null,
+          startDateStr: start,
+          dueDateStr: due,
+        },
+        dateTrigger
+      );
+
+      const completed = !!lanes[safeLaneIdx]?.data.shouldMarkItemsComplete;
+      onCreateTask(safeLaneIdx, raw, completed);
+      setNewTitle('');
+      setNewPriority('');
+      setNewStartDate('');
+      setNewDueDate('');
+      setDateWarning('');
+    },
+    [newTitle, lanes, newLaneIdx, newStartDate, newDueDate, newPriority, dateTrigger, onCreateTask]
+  );
+
+  const handleStartDateChange = useCallback(
+    (row: TableRowEntry, nextStart: string) => {
+      const normalizedStart = nextStart.trim() || null;
+      let nextDue = row.dueDateStr;
+
+      if (normalizedStart && nextDue && normalizedStart > nextDue) {
+        // Keep date interval valid: shift due to start
+        nextDue = normalizedStart;
+      }
+
+      stateManager.updateItemMetadata([row.laneIndex, row.laneItemIndex], {
+        startDateStr: normalizedStart,
+        dueDateStr: nextDue,
+      });
+    },
+    [stateManager]
+  );
+
+  const handleDueDateChange = useCallback(
+    (row: TableRowEntry, nextDue: string) => {
+      const normalizedDue = nextDue.trim() || null;
+      let nextStart = row.startDateStr;
+
+      if (nextStart && normalizedDue && nextStart > normalizedDue) {
+        nextStart = normalizedDue;
+      }
+
+      stateManager.updateItemMetadata([row.laneIndex, row.laneItemIndex], {
+        startDateStr: nextStart,
+        dueDateStr: normalizedDue,
+      });
+    },
+    [stateManager]
+  );
+
+  const renderSortIcon = (field: TableSortField) => {
+    if (sortField !== field) {
+      return <span className="kp-sort-icon is-idle">⇅</span>;
+    }
+    return <span className="kp-sort-icon is-active">{sortDir === 'asc' ? '↑' : '↓'}</span>;
+  };
+
+  return (
+    <div className="kp-table-view">
+      {/* Quick-add bar */}
+      <form className="kp-table-quick-add" onSubmit={handleQuickAddSubmit as any}>
+        <input
+          type="text"
+          className="kp-table-quick-input"
+          value={newTitle}
+          placeholder={bi(
+            '+ 快速新建任务（输入标题，可带 #标签，按 Enter 保存）...',
+            '+ Quick add task (supports #tags, press Enter to save)...'
+          )}
+          onInput={(e) => {
+            setNewTitle((e.target as HTMLInputElement).value);
+            if (dateWarning) setDateWarning('');
+          }}
+        />
+        <select
+          className="kp-table-quick-select dropdown"
+          value={Math.min(newLaneIdx, Math.max(0, lanes.length - 1))}
+          aria-label={bi('选择状态列', 'Select status')}
+          onChange={(e) => setNewLaneIdx(Number((e.target as HTMLSelectElement).value))}
+        >
+          {lanes.map((lane, idx) => (
+            <option key={lane.id} value={idx}>
+              {lane.data.title}
+            </option>
+          ))}
+        </select>
+        <select
+          className="kp-table-quick-select dropdown"
+          value={newPriority}
+          aria-label={bi('选择优先级', 'Select priority')}
+          onChange={(e) => setNewPriority((e.target as HTMLSelectElement).value as PriorityLevel | '')}
+        >
+          <option value="">{bi('未分级', 'Ungraded')}</option>
+          {PRIORITY_LEVELS.map((p) => (
+            <option key={p} value={p}>
+              {p}
+            </option>
+          ))}
+        </select>
+        <input
+          type="date"
+          className="kp-table-date-input"
+          value={newStartDate}
+          aria-label={bi('开始日期', 'Start date')}
+          title={bi('开始日期（可选）', 'Start date (optional)')}
+          onChange={(e) => {
+            setNewStartDate((e.target as HTMLInputElement).value);
+            if (dateWarning) setDateWarning('');
+          }}
+        />
+        <input
+          type="date"
+          className="kp-table-date-input"
+          value={newDueDate}
+          aria-label={bi('截止日期', 'Due date')}
+          title={bi('截止日期（可选）', 'Due date (optional)')}
+          onChange={(e) => {
+            setNewDueDate((e.target as HTMLInputElement).value);
+            if (dateWarning) setDateWarning('');
+          }}
+        />
+        <button
+          type="submit"
+          className="kp-primary-btn"
+          disabled={!newTitle.trim() || lanes.length === 0}
+        >
+          <Icon name="lucide-plus" />
+          <span>{bi('新建', 'Add')}</span>
+        </button>
+      </form>
+      {dateWarning && <div className="kp-table-inline-warning">{dateWarning}</div>}
+
+      <div className="kp-table-scroll">
+        <table className="kp-table">
+          <thead>
+            <tr>
+              <th className="kp-col-check">{bi('勾选', 'Done')}</th>
+              <th
+                className="kp-col-title is-sortable"
+                onClick={() => handleHeaderSort('title')}
+              >
+                <span>{bi('任务名称', 'Task')}</span>
+                {renderSortIcon('title')}
+              </th>
+              <th
+                className="kp-col-status is-sortable"
+                onClick={() => handleHeaderSort('status')}
+              >
+                <span>{bi('状态', 'Status')}</span>
+                {renderSortIcon('status')}
+              </th>
+              <th
+                className="kp-col-priority is-sortable"
+                onClick={() => handleHeaderSort('priority')}
+              >
+                <span>{bi('优先级', 'Priority')}</span>
+                {renderSortIcon('priority')}
+              </th>
+              <th
+                className="kp-col-date is-sortable"
+                onClick={() => handleHeaderSort('startDate')}
+              >
+                <span>{bi('开始日期', 'Start')}</span>
+                {renderSortIcon('startDate')}
+              </th>
+              <th
+                className="kp-col-date is-sortable"
+                onClick={() => handleHeaderSort('dueDate')}
+              >
+                <span>{bi('截止日期', 'Due')}</span>
+                {renderSortIcon('dueDate')}
+              </th>
+              <th className="kp-col-tags">{bi('标签', 'Tags')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.length === 0 ? (
+              <tr>
+                <td colSpan={7} className="kp-table-empty">
+                  {search?.isFiltering
+                    ? bi('当前筛选条件下暂无匹配任务', 'No tasks match current filters')
+                    : bi('暂无任务，可在上方快速新建', 'No tasks yet. Use the bar above to add one.')}
+                </td>
+              </tr>
+            ) : (
+              rows.map((row) => {
+                const path = [row.laneIndex, row.laneItemIndex];
+                const urgency = getDateUrgency(row.dueDateStr, row.item.data.checked);
+                const priorityClass = row.priority
+                  ? `is-priority-${row.priority.toLowerCase()}`
+                  : 'is-priority-none';
+                const statusToneClass = `kp-status-tone-${getSemanticStatusTone(row.laneTitle)}`;
+                const hasLinkedNote = !!getLinkedTaskNote(stateManager, row.item);
+
+                return (
+                  <tr
+                    key={row.item.id}
+                    className={classcat(['kp-table-row', { 'is-completed': row.item.data.checked }])}
+                  >
+                    <td className="kp-col-check">
+                      <ItemCheckbox
+                        boardModifiers={boardModifiers}
+                        item={row.item}
+                        path={path}
+                        shouldMarkItemsComplete={row.shouldMarkItemsComplete}
+                        stateManager={stateManager}
+                      />
+                    </td>
+
+                    <td
+                      className="kp-col-title"
+                      // eslint-disable-next-line react/no-unknown-property
+                      onDblClick={() =>
+                        openTaskModal?.({
+                          mode: 'edit',
+                          laneIndex: row.laneIndex,
+                          path,
+                          item: row.item,
+                        })
+                      }
+                    >
+                      <div className="kp-table-title-cell">
+                        <MarkdownRenderer
+                          entityId={row.item.id}
+                          className={c('item-markdown')}
+                          markdownString={row.item.data.title}
+                          searchQuery={search?.query || undefined}
+                        />
+                        <div className="kp-table-title-actions">
+                          <button
+                            type="button"
+                            className={classcat([
+                              'kp-table-edit-btn',
+                              'clickable-icon',
+                              { 'is-always-visible': hasLinkedNote },
+                            ])}
+                            aria-label={
+                              hasLinkedNote
+                                ? bi('打开任务详情文档', 'Open task detail note')
+                                : bi('创建任务详情文档 (.md)', 'Create task detail note (.md)')
+                            }
+                            onClick={() =>
+                              void createOrOpenTaskDetailNote({
+                                stateManager,
+                                boardModifiers,
+                                item: row.item,
+                                path,
+                                laneTitle: row.laneTitle,
+                              })
+                            }
+                          >
+                            <Icon name={hasLinkedNote ? 'lucide-file-text' : 'lucide-file-plus-2'} />
+                          </button>
+                          {openTaskModal && (
+                            <button
+                              type="button"
+                              className="kp-table-edit-btn clickable-icon"
+                              aria-label={bi('编辑任务详情', 'Edit task properties')}
+                              onClick={() =>
+                                openTaskModal({
+                                  mode: 'edit',
+                                  laneIndex: row.laneIndex,
+                                  path,
+                                  item: row.item,
+                                })
+                              }
+                            >
+                              <Icon name="lucide-pencil" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </td>
+
+                    <td className="kp-col-status">
+                      <select
+                        className={classcat(['kp-cell-select', 'kp-status-select', statusToneClass])}
+                        value={row.laneIndex}
+                        aria-label={bi('修改状态列', 'Change status')}
+                        onChange={(e) => {
+                          const nextLaneIndex = Number((e.target as HTMLSelectElement).value);
+                          if (nextLaneIndex !== row.laneIndex) {
+                            stateManager.updateItemMetadata(path, { laneIndex: nextLaneIndex });
+                          }
+                        }}
+                      >
+                        {lanes.map((lane, idx) => (
+                          <option key={lane.id} value={idx}>
+                            {lane.data.title}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+
+                    <td className="kp-col-priority">
+                      <select
+                        className={classcat(['kp-cell-select', 'kp-priority-select', priorityClass])}
+                        value={row.priority ?? ''}
+                        aria-label={bi('修改优先级', 'Change priority')}
+                        onChange={(e) => {
+                          const val = (e.target as HTMLSelectElement).value as PriorityLevel | '';
+                          stateManager.updateItemMetadata(path, {
+                            priority: val || null,
+                          });
+                        }}
+                      >
+                        <option value="">{bi('未分级', 'Ungraded')}</option>
+                        {PRIORITY_LEVELS.map((p) => (
+                          <option key={p} value={p}>
+                            {p}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+
+                    <td className="kp-col-date">
+                      <div className="kp-table-date-cell">
+                        <input
+                          type="date"
+                          className="kp-table-date-input"
+                          value={row.startDateStr || ''}
+                          aria-label={bi('开始日期', 'Start date')}
+                          onChange={(e) =>
+                            handleStartDateChange(row, (e.target as HTMLInputElement).value)
+                          }
+                        />
+                        {row.startDateStr && (
+                          <button
+                            type="button"
+                            className="kp-table-date-clear clickable-icon"
+                            aria-label={bi('清除开始日期', 'Clear start date')}
+                            onClick={() => handleStartDateChange(row, '')}
+                          >
+                            <Icon name="lucide-x" />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+
+                    <td className="kp-col-date">
+                      <div className={classcat(['kp-table-date-cell', `is-urgency-${urgency}`])}>
+                        <input
+                          type="date"
+                          className="kp-table-date-input"
+                          value={row.dueDateStr || ''}
+                          aria-label={bi('截止日期', 'Due date')}
+                          onChange={(e) =>
+                            handleDueDateChange(row, (e.target as HTMLInputElement).value)
+                          }
+                        />
+                        {row.dueDateStr && (
+                          <button
+                            type="button"
+                            className="kp-table-date-clear clickable-icon"
+                            aria-label={bi('清除截止日期', 'Clear due date')}
+                            onClick={() => handleDueDateChange(row, '')}
+                          >
+                            <Icon name="lucide-x" />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+
+                    <td className="kp-col-tags">
+                      <div className="kp-table-tags-cell">
+                        {(row.item.data.metadata.tags || []).map((tag) => (
+                          <span
+                            key={tag}
+                            className={classcat([
+                              'kp-editable-tag-pill',
+                              `kp-tag-tone-${getSemanticTagTone(tag)}`,
+                            ])}
+                          >
+                            <span
+                              className="kp-editable-tag-text"
+                              onClick={() => search?.toggleTag?.(tag)}
+                            >
+                              {tag}
+                            </span>
+                            <button
+                              type="button"
+                              className="kp-editable-tag-remove"
+                              aria-label={bi(`移除 ${tag}`, `Remove ${tag}`)}
+                              onClick={() => {
+                                const current = row.item.data.metadata.tags || [];
+                                const lower = tag.toLocaleLowerCase();
+                                stateManager.updateItemMetadata(path, {
+                                  tags: current.filter((t) => t.toLocaleLowerCase() !== lower),
+                                });
+                              }}
+                            >
+                              ×
+                            </button>
+                          </span>
+                        ))}
+
+                        {editingTagRowId === row.item.id ? (
+                          <div className="kp-inline-tag-adder">
+                            <input
+                              type="text"
+                              autoFocus
+                              className="kp-inline-tag-input"
+                              value={inlineTagDraft}
+                              placeholder={bi('新标签...', 'New tag...')}
+                              onInput={(e) =>
+                                setInlineTagDraft((e.target as HTMLInputElement).value)
+                              }
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  const norm = normalizeOrdinaryTag(inlineTagDraft);
+                                  if (norm) {
+                                    const current = row.item.data.metadata.tags || [];
+                                    stateManager.updateItemMetadata(path, {
+                                      tags: [...current, norm],
+                                    });
+                                  }
+                                  setInlineTagDraft('');
+                                  setEditingTagRowId(null);
+                                } else if (e.key === 'Escape') {
+                                  setInlineTagDraft('');
+                                  setEditingTagRowId(null);
+                                }
+                              }}
+                              onBlur={() => {
+                                const norm = normalizeOrdinaryTag(inlineTagDraft);
+                                if (norm) {
+                                  const current = row.item.data.metadata.tags || [];
+                                  stateManager.updateItemMetadata(path, {
+                                    tags: [...current, norm],
+                                  });
+                                }
+                                setInlineTagDraft('');
+                                setEditingTagRowId(null);
+                              }}
+                            />
+                            {boardTags.length > 0 && (
+                              <div className="kp-inline-tag-suggestions">
+                                {boardTags
+                                  .filter(
+                                    (bt) =>
+                                      !(row.item.data.metadata.tags || []).some(
+                                        (t) => t.toLocaleLowerCase() === bt.toLocaleLowerCase()
+                                      )
+                                  )
+                                  .slice(0, 8)
+                                  .map((bt) => (
+                                    <button
+                                      key={bt}
+                                      type="button"
+                                      className={classcat([
+                                        'kp-tag-chip-btn',
+                                        `kp-tag-tone-${getSemanticTagTone(bt)}`,
+                                      ])}
+                                      onMouseDown={(e) => {
+                                        e.preventDefault();
+                                        const current = row.item.data.metadata.tags || [];
+                                        stateManager.updateItemMetadata(path, {
+                                          tags: [...current, bt],
+                                        });
+                                        setInlineTagDraft('');
+                                        setEditingTagRowId(null);
+                                      }}
+                                    >
+                                      {bt}
+                                    </button>
+                                  ))}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            className="kp-inline-tag-add-btn"
+                            aria-label={bi('添加标签', 'Add tag')}
+                            onClick={() => {
+                              setEditingTagRowId(row.item.id);
+                              setInlineTagDraft('');
+                            }}
+                          >
+                            +
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+});

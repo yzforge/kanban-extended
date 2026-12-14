@@ -5,6 +5,7 @@ import { StateUpdater, useMemo } from 'preact/hooks';
 import { StateManager } from 'src/StateManager';
 import { Path } from 'src/dnd/types';
 import { getEntityFromPath } from 'src/dnd/util/data';
+import { isCompletedLane } from 'src/helpers/taskMetadata';
 import {
   InlineField,
   getTaskStatusDone,
@@ -12,12 +13,27 @@ import {
   toggleTask,
 } from 'src/parsers/helpers/inlineMetadata';
 
-import { SearchContextProps } from './context';
+import { PriorityFilterValue, SearchContextProps } from './context';
 import { Board, DataKey, DateColor, Item, Lane, PageData, TagColor } from './types';
 
 export const baseClassName = 'kanban-plugin';
 
 export function noop() {}
+
+export function collectBoardTagCounts(board: Board): Array<[string, number]> {
+  const counts = new Map<string, number>();
+  board.children.forEach((lane) => {
+    lane.children.forEach((item) => {
+      (item.data.metadata.tags || []).forEach((tag) => {
+        counts.set(tag, (counts.get(tag) || 0) + 1);
+      });
+    });
+  });
+  return Array.from(counts.entries()).sort((a, b) => {
+    if (b[1] !== a[1]) return b[1] - a[1];
+    return a[0].localeCompare(b[0], 'zh-CN');
+  });
+}
 
 const classCache = new Map<string, string>();
 export function c(className: string) {
@@ -45,8 +61,14 @@ export function maybeCompleteForMove(
   const sourceParent = getEntityFromPath(sourceBoard, sourcePath.slice(0, -1));
   const destinationParent = getEntityFromPath(destinationBoard, destinationPath.slice(0, -1));
 
-  const oldShouldComplete = sourceParent?.data?.shouldMarkItemsComplete;
-  const newShouldComplete = destinationParent?.data?.shouldMarkItemsComplete;
+  const oldShouldComplete = isCompletedLane(
+    sourceParent?.data?.title,
+    sourceParent?.data?.shouldMarkItemsComplete
+  );
+  const newShouldComplete = isCompletedLane(
+    destinationParent?.data?.title,
+    destinationParent?.data?.shouldMarkItemsComplete
+  );
 
   // If neither the old or new lane set it complete, leave it alone
   if (!oldShouldComplete && !newShouldComplete) return { next: item };
@@ -359,22 +381,46 @@ export function useSearchValue(
   query: string,
   setSearchQuery: Dispatch<StateUpdater<string>>,
   setDebouncedSearchQuery: Dispatch<StateUpdater<string>>,
-  setIsSearching: Dispatch<StateUpdater<boolean>>
+  setIsSearching: Dispatch<StateUpdater<boolean>>,
+  priorities: PriorityFilterValue[] = [],
+  tags: string[] = [],
+  toggleTag?: (tag: string) => void
 ) {
   return useMemo<SearchContextProps>(() => {
-    query = query.trim().toLocaleLowerCase();
+    const normalizedQuery = query.trim().toLocaleLowerCase();
+    const normalizedTagSet = new Set(tags.map((t) => t.trim().toLocaleLowerCase()).filter(Boolean));
+    const prioritySet = new Set(priorities);
+    const isFiltering =
+      normalizedQuery.length > 0 || prioritySet.size > 0 || normalizedTagSet.size > 0;
 
     const lanes = new Set<Lane>();
     const items = new Set<Item>();
 
-    if (query) {
+    if (isFiltering && board) {
       board.children.forEach((lane) => {
         let laneMatched = false;
         lane.children.forEach((item) => {
-          if (item.data.titleSearch.includes(query)) {
-            laneMatched = true;
-            items.add(item);
+          if (normalizedQuery && !item.data.titleSearch.includes(normalizedQuery)) {
+            return;
           }
+
+          if (prioritySet.size > 0) {
+            const itemPriority: PriorityFilterValue = item.data.metadata.priority ?? 'NONE';
+            if (!prioritySet.has(itemPriority)) {
+              return;
+            }
+          }
+
+          if (normalizedTagSet.size > 0) {
+            const itemTags = item.data.metadata.tags || [];
+            const hasTag = itemTags.some((t) => normalizedTagSet.has(t.toLocaleLowerCase()));
+            if (!hasTag) {
+              return;
+            }
+          }
+
+          laneMatched = true;
+          items.add(item);
         });
         if (laneMatched) lanes.add(lane);
       });
@@ -383,21 +429,35 @@ export function useSearchValue(
     return {
       lanes,
       items,
-      query,
-      search: (query, immediate) => {
-        if (!query) {
+      query: normalizedQuery,
+      priorities,
+      tags,
+      isFiltering,
+      toggleTag,
+      search: (nextQuery, immediate) => {
+        if (!nextQuery) {
           setIsSearching(false);
           setSearchQuery('');
           setDebouncedSearchQuery('');
+          return;
         }
         setIsSearching(true);
         if (immediate) {
-          setSearchQuery(query);
-          setDebouncedSearchQuery(query);
+          setSearchQuery(nextQuery);
+          setDebouncedSearchQuery(nextQuery);
         } else {
-          setSearchQuery(query);
+          setSearchQuery(nextQuery);
         }
       },
     };
-  }, [board, query, setSearchQuery, setDebouncedSearchQuery]);
+  }, [
+    board,
+    query,
+    setSearchQuery,
+    setDebouncedSearchQuery,
+    setIsSearching,
+    priorities,
+    tags,
+    toggleTag,
+  ]);
 }

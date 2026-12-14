@@ -30,7 +30,8 @@ import {
   TagSortSettingTemplate,
 } from './components/types';
 import { getParentWindow } from './dnd/util/getWindow';
-import { t } from './lang/helpers';
+import { getDefaultPresetTags, parsePresetTagsInput } from './helpers/taskMetadata';
+import { bi, getLocaleCode, t } from './lang/helpers';
 import KanbanPlugin from './main';
 import { frontmatterKey } from './parsers/common';
 import {
@@ -48,9 +49,18 @@ import { cleanUpTagSortSettings, renderTagSortSettings } from './settings/TagSor
 const numberRegEx = /^\d+(?:\.\d+)?$/;
 
 export type KanbanFormat = 'basic' | 'board' | 'table' | 'list';
+export type KanbanPlusViewMode = 'board' | 'swimlane' | 'table' | 'timeline';
+export type TimelineScale = 'day' | 'week';
+export type TaskNoteOpenMode = 'split' | 'tab';
 
 export interface KanbanSettings {
   [frontmatterKey]?: KanbanFormat;
+  'view-mode'?: KanbanPlusViewMode;
+  'hide-empty-swimlanes'?: boolean;
+  'timeline-scale'?: TimelineScale;
+  'preset-tags'?: string[];
+  'task-note-subfolder'?: string;
+  'task-note-open-mode'?: TaskNoteOpenMode;
   'append-archive-date'?: boolean;
   'archive-date-format'?: string;
   'archive-date-separator'?: string;
@@ -99,6 +109,12 @@ export interface KanbanViewSettings {
 
 export const settingKeyLookup: Set<keyof KanbanSettings> = new Set([
   frontmatterKey,
+  'view-mode',
+  'hide-empty-swimlanes',
+  'timeline-scale',
+  'preset-tags',
+  'task-note-subfolder',
+  'task-note-open-mode',
   'append-archive-date',
   'archive-date-format',
   'archive-date-separator',
@@ -207,6 +223,248 @@ export class SettingsManager {
       });
     }
 
+    const defaultPresetTags = getDefaultPresetTags(getLocaleCode());
+
+    contentEl.createEl('h4', { text: bi('Kanban Plus 视图偏好', 'Kanban Plus Preferences') });
+
+    new Setting(contentEl)
+      .setName(bi('默认视图模式', 'Default view mode'))
+      .setDesc(
+        bi(
+          '打开看板文件时默认展示的视图（每个看板文件可在顶部栏随时切换并独立保存）。',
+          'Default view when opening a board (each board saves its own view mode in the toolbar).'
+        )
+      )
+      .then((setting) => {
+        let dropdownComponent: DropdownComponent;
+
+        setting
+          .addDropdown((dropdown) => {
+            dropdownComponent = dropdown;
+            dropdown.addOption('board', bi('看板视图', 'Board'));
+            dropdown.addOption('swimlane', bi('二维优先级泳道', 'Priority Swimlanes'));
+            dropdown.addOption('table', bi('表格视图', 'Table'));
+            dropdown.addOption('timeline', bi('轻量时间轴', 'Lite Timeline'));
+
+            const [value, globalValue] = this.getSetting('view-mode', local);
+            dropdown.setValue((value || globalValue || 'board') as string);
+
+            dropdown.onChange((newValue) => {
+              this.applySettingsUpdate({
+                'view-mode': { $set: newValue as KanbanPlusViewMode },
+              });
+            });
+          })
+          .addExtraButton((b) => {
+            b.setIcon('lucide-rotate-ccw')
+              .setTooltip(t('Reset to default'))
+              .onClick(() => {
+                const [, globalValue] = this.getSetting('view-mode', local);
+                dropdownComponent.setValue((globalValue || 'board') as string);
+                this.applySettingsUpdate({ $unset: ['view-mode'] });
+              });
+          });
+      });
+
+    new Setting(contentEl)
+      .setName(bi('泳道视图默认隐藏空泳道', 'Hide empty swimlanes by default'))
+      .setDesc(
+        bi(
+          '开启后，二维泳道视图默认隐藏没有任务的优先级行（拖拽卡片时仍会自动展开落点）。',
+          'Hide priority rows with no tasks in Swimlane view (empty rows auto-expand while dragging).'
+        )
+      )
+      .then((setting) => {
+        let toggleComponent: ToggleComponent;
+
+        setting
+          .addToggle((toggle) => {
+            toggleComponent = toggle;
+            const [value, globalValue] = this.getSetting('hide-empty-swimlanes', local);
+            const resolved =
+              value !== undefined ? (value as boolean) : globalValue !== undefined ? (globalValue as boolean) : true;
+            toggle.setValue(resolved);
+
+            toggle.onChange((newValue) => {
+              this.applySettingsUpdate({
+                'hide-empty-swimlanes': { $set: newValue },
+              });
+            });
+          })
+          .addExtraButton((b) => {
+            b.setIcon('lucide-rotate-ccw')
+              .setTooltip(t('Reset to default'))
+              .onClick(() => {
+                const [, globalValue] = this.getSetting('hide-empty-swimlanes', local);
+                toggleComponent.setValue(globalValue !== undefined ? (globalValue as boolean) : true);
+                this.applySettingsUpdate({ $unset: ['hide-empty-swimlanes'] });
+              });
+          });
+      });
+
+    new Setting(contentEl)
+      .setName(bi('时间轴默认缩放刻度', 'Default timeline scale'))
+      .setDesc(
+        bi(
+          '控制轻量时间轴视图默认按日还是按周展示时间网格。',
+          'Choose whether the Lite Timeline opens in Day or Week scale by default.'
+        )
+      )
+      .then((setting) => {
+        let dropdownComponent: DropdownComponent;
+
+        setting
+          .addDropdown((dropdown) => {
+            dropdownComponent = dropdown;
+            dropdown.addOption('day', bi('按日', 'Day'));
+            dropdown.addOption('week', bi('按周', 'Week'));
+
+            const [value, globalValue] = this.getSetting('timeline-scale', local);
+            dropdown.setValue((value || globalValue || 'day') as string);
+
+            dropdown.onChange((newValue) => {
+              this.applySettingsUpdate({
+                'timeline-scale': { $set: newValue as TimelineScale },
+              });
+            });
+          })
+          .addExtraButton((b) => {
+            b.setIcon('lucide-rotate-ccw')
+              .setTooltip(t('Reset to default'))
+              .onClick(() => {
+                const [, globalValue] = this.getSetting('timeline-scale', local);
+                dropdownComponent.setValue((globalValue || 'day') as string);
+                this.applySettingsUpdate({ $unset: ['timeline-scale'] });
+              });
+          });
+      });
+
+    new Setting(contentEl)
+      .setName(bi('常用预设标签', 'Default quick tags'))
+      .setDesc(
+        bi(
+          '新建/编辑任务及表格快捷加标签时默认提供的候选标签（用空格或逗号分隔）。',
+          'Suggested tags shown in the task editor and table tag picker (separated by spaces or commas).'
+        )
+      )
+      .then((setting) => {
+        let inputEl: HTMLInputElement;
+
+        setting
+          .addText((text) => {
+            inputEl = text.inputEl;
+            const [value, globalValue] = this.getSetting('preset-tags', local);
+            const resolved =
+              Array.isArray(value) && value.length
+                ? value
+                : Array.isArray(globalValue) && globalValue.length
+                  ? globalValue
+                  : [...defaultPresetTags];
+
+            text.setPlaceholder(defaultPresetTags.join(' '));
+            text.setValue(resolved.join(' '));
+            text.onChange((raw) => {
+              const parsed = parsePresetTagsInput(raw);
+              this.applySettingsUpdate({
+                'preset-tags': { $set: parsed },
+              });
+            });
+          })
+          .addExtraButton((b) => {
+            b.setIcon('lucide-rotate-ccw')
+              .setTooltip(t('Reset to default'))
+              .onClick(() => {
+                const [, globalValue] = this.getSetting('preset-tags', local);
+                const fallback =
+                  Array.isArray(globalValue) && globalValue.length
+                    ? globalValue
+                    : [...defaultPresetTags];
+                if (inputEl) inputEl.value = fallback.join(' ');
+                this.applySettingsUpdate({ $unset: ['preset-tags'] });
+              });
+          });
+      });
+
+    new Setting(contentEl)
+      .setName(bi('任务详情文档子文件夹', 'Task detail note subfolder'))
+      .setDesc(
+        bi(
+          '为任务按需创建独立 .md 文档时，在当前看板文件同级目录下自动新建并归档的子文件夹名（默认为 tasks，支持 {board} 表示当前看板同名目录；留空则使用下方全局笔记目录）。',
+          'Subfolder created next to the board file for on-demand task detail notes (default: tasks; supports {board}; leave blank to use global Note folder below).'
+        )
+      )
+      .then((setting) => {
+        let inputEl: HTMLInputElement;
+
+        setting
+          .addText((text) => {
+            inputEl = text.inputEl;
+            const [value, globalValue] = this.getSetting('task-note-subfolder', local);
+            const resolved =
+              typeof value === 'string'
+                ? value
+                : typeof globalValue === 'string'
+                  ? globalValue
+                  : 'tasks';
+
+            text.setPlaceholder('tasks');
+            text.setValue(resolved);
+            text.onChange((raw) => {
+              this.applySettingsUpdate({
+                'task-note-subfolder': { $set: raw.trim() },
+              });
+            });
+          })
+          .addExtraButton((b) => {
+            b.setIcon('lucide-rotate-ccw')
+              .setTooltip(t('Reset to default'))
+              .onClick(() => {
+                const [, globalValue] = this.getSetting('task-note-subfolder', local);
+                const fallback = typeof globalValue === 'string' ? globalValue : 'tasks';
+                if (inputEl) inputEl.value = fallback;
+                this.applySettingsUpdate({ $unset: ['task-note-subfolder'] });
+              });
+          });
+      });
+
+    new Setting(contentEl)
+      .setName(bi('任务详情文档打开方式', 'Task detail note open mode'))
+      .setDesc(
+        bi(
+          '点击「创建详情文档」或「打开详情文档」时的默认打开位置。',
+          'Where to open task detail notes when creating or opening them.'
+        )
+      )
+      .then((setting) => {
+        let dropdownComponent: DropdownComponent;
+
+        setting
+          .addDropdown((dropdown) => {
+            dropdownComponent = dropdown;
+            dropdown.addOption('split', bi('右侧分屏打开（对照看板编辑）', 'Open in right split'));
+            dropdown.addOption('tab', bi('新标签页打开', 'Open in new tab'));
+
+            const [value, globalValue] = this.getSetting('task-note-open-mode', local);
+            dropdown.setValue((value || globalValue || 'split') as string);
+            dropdown.onChange((newValue) => {
+              this.applySettingsUpdate({
+                'task-note-open-mode': { $set: newValue as TaskNoteOpenMode },
+              });
+            });
+          })
+          .addExtraButton((b) => {
+            b.setIcon('lucide-rotate-ccw')
+              .setTooltip(t('Reset to default'))
+              .onClick(() => {
+                const [, globalValue] = this.getSetting('task-note-open-mode', local);
+                dropdownComponent.setValue((globalValue || 'split') as string);
+                this.applySettingsUpdate({ $unset: ['task-note-open-mode'] });
+              });
+          });
+      });
+
+    contentEl.createEl('h4', { text: bi('基础看板设置', 'Basic Board Settings') });
+
     new Setting(contentEl)
       .setName(t('Display card checkbox'))
       .setDesc(t('When toggled, a checkbox will be displayed with each card'))
@@ -219,10 +477,12 @@ export class SettingsManager {
 
             const [value, globalValue] = this.getSetting('show-checkboxes', local);
 
-            if (value !== undefined) {
+            if (value !== undefined && value !== null) {
               toggle.setValue(value as boolean);
-            } else if (globalValue !== undefined) {
+            } else if (globalValue !== undefined && globalValue !== null) {
               toggle.setValue(globalValue as boolean);
+            } else {
+              toggle.setValue(true);
             }
 
             toggle.onChange((newValue) => {
@@ -238,7 +498,9 @@ export class SettingsManager {
               .setTooltip(t('Reset to default'))
               .onClick(() => {
                 const [, globalValue] = this.getSetting('show-checkboxes', local);
-                toggleComponent.setValue(!!globalValue);
+                toggleComponent.setValue(
+                  globalValue !== undefined && globalValue !== null ? (globalValue as boolean) : true
+                );
 
                 this.applySettingsUpdate({
                   $unset: ['show-checkboxes'],
@@ -339,7 +601,10 @@ export class SettingsManager {
         const [value, globalValue] = this.getSetting('lane-width', local);
 
         text.inputEl.setAttr('type', 'number');
-        text.inputEl.placeholder = `${globalValue ? globalValue : '272'} (default)`;
+        text.inputEl.placeholder = bi(
+          `${globalValue ? globalValue : '272'}（默认）`,
+          `${globalValue ? globalValue : '272'} (default)`
+        );
         text.inputEl.value = value ? value.toString() : '';
 
         text.onChange((val) => {
@@ -413,7 +678,10 @@ export class SettingsManager {
         const [value, globalValue] = this.getSetting('max-archive-size', local);
 
         text.inputEl.setAttr('type', 'number');
-        text.inputEl.placeholder = `${globalValue ? globalValue : '-1'} (default)`;
+        text.inputEl.placeholder = bi(
+          `${globalValue ? globalValue : '-1'}（默认）`,
+          `${globalValue ? globalValue : '-1'} (default)`
+        );
         text.inputEl.value = value ? value.toString() : '';
 
         text.onChange((val) => {
@@ -470,6 +738,15 @@ export class SettingsManager {
         })
       );
 
+    const advancedDetails = contentEl.createEl('details', { cls: 'kp-settings-advanced' });
+    advancedDetails.createEl('summary', {
+      text: bi(
+        '高级与兼容设置（标签/日期配色、格式语法、归档时间、Dataview 元数据、面板按钮）',
+        'Advanced & Legacy Settings (Tag/Date Colors, Syntax, Archive Format, Linked Metadata, Header Buttons)'
+      ),
+    });
+    contentEl = advancedDetails.createDiv({ cls: 'kp-settings-advanced-body' });
+
     contentEl.createEl('h4', { text: t('Tags') });
 
     new Setting(contentEl)
@@ -486,10 +763,12 @@ export class SettingsManager {
 
             const [value, globalValue] = this.getSetting('move-tags', local);
 
-            if (value !== undefined) {
+            if (value !== undefined && value !== null) {
               toggle.setValue(value as boolean);
-            } else if (globalValue !== undefined) {
+            } else if (globalValue !== undefined && globalValue !== null) {
               toggle.setValue(globalValue as boolean);
+            } else {
+              toggle.setValue(true);
             }
 
             toggle.onChange((newValue) => {
@@ -505,7 +784,9 @@ export class SettingsManager {
               .setTooltip(t('Reset to default'))
               .onClick(() => {
                 const [, globalValue] = this.getSetting('move-tags', local);
-                toggleComponent.setValue(!!globalValue);
+                toggleComponent.setValue(
+                  globalValue !== undefined && globalValue !== null ? (globalValue as boolean) : true
+                );
 
                 this.applySettingsUpdate({
                   $unset: ['move-tags'],
@@ -527,7 +808,7 @@ export class SettingsManager {
 
         const [value, globalValue] = this.getSetting('tag-action', local);
 
-        dropdown.setValue((value as string) || (globalValue as string) || 'obsidian');
+        dropdown.setValue((value as string) || (globalValue as string) || 'kanban');
         dropdown.onChange((value) => {
           this.applySettingsUpdate({
             'tag-action': {
@@ -605,10 +886,12 @@ export class SettingsManager {
 
             const [value, globalValue] = this.getSetting('move-dates', local);
 
-            if (value !== undefined) {
+            if (value !== undefined && value !== null) {
               toggle.setValue(value as boolean);
-            } else if (globalValue !== undefined) {
+            } else if (globalValue !== undefined && globalValue !== null) {
               toggle.setValue(globalValue as boolean);
+            } else {
+              toggle.setValue(true);
             }
 
             toggle.onChange((newValue) => {
@@ -1052,7 +1335,9 @@ export class SettingsManager {
       .addText((text) => {
         const [value, globalValue] = this.getSetting('archive-date-separator', local);
 
-        text.inputEl.placeholder = globalValue ? `${globalValue} (default)` : '';
+        text.inputEl.placeholder = globalValue
+          ? bi(`${globalValue}（默认）`, `${globalValue} (default)`)
+          : '';
         text.inputEl.value = value ? (value as string) : '';
 
         text.onChange((val) => {

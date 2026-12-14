@@ -49,7 +49,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 */
 import { TFile } from 'obsidian';
-import { RRule } from 'rrule';
 import { Item } from 'src/components/types';
 import { t } from 'src/lang/helpers';
 
@@ -395,9 +394,7 @@ function extractSpecialTaskFields(line: string): InlineField[] {
 
     if (key === 'priority') value = iconToPriority(value);
     else if (key === 'repeat') {
-      const originalLen = value.length;
-      value = RRule.fromText(value).toText();
-      end -= originalLen - value.length;
+      value = value.trim();
     }
 
     results.push({

@@ -1,3 +1,4 @@
+import classcat from 'classcat';
 import { EditorView } from '@codemirror/view';
 import { memo } from 'preact/compat';
 import {
@@ -12,9 +13,12 @@ import {
 import { StateManager } from 'src/StateManager';
 import { useNestedEntityPath } from 'src/dnd/components/Droppable';
 import { Path } from 'src/dnd/types';
+import { formatDateBadgeText, getDateUrgency, getSemanticTagTone } from 'src/helpers/taskMetadata';
+import { bi, getLocaleCode } from 'src/lang/helpers';
 import { getTaskStatusDone, toggleTaskString } from 'src/parsers/helpers/inlineMetadata';
 
 import { MarkdownEditor, allowNewLine } from '../Editor/MarkdownEditor';
+import { Icon } from '../Icon/Icon';
 import {
   MarkdownClonedPreviewRenderer,
   MarkdownRenderer,
@@ -82,6 +86,7 @@ export interface ItemContentProps {
   showMetadata?: boolean;
   editState: EditState;
   isStatic: boolean;
+  onOpenQuickEdit?: () => void;
 }
 
 function checkCheckbox(stateManager: StateManager, title: string, checkboxIndex: number) {
@@ -149,10 +154,15 @@ export function Tags({
             href={tag}
             onClick={(e) => {
               e.preventDefault();
+              e.stopPropagation();
 
               const tagAction = stateManager.getSetting('tag-action');
               if (search && tagAction === 'kanban') {
-                search.search(tag, true);
+                if (search.toggleTag) {
+                  search.toggleTag(tag);
+                } else {
+                  search.search(tag, true);
+                }
                 return;
               }
 
@@ -161,9 +171,15 @@ export function Tags({
                 .instance.openGlobalSearch(`tag:${tag}`);
             }}
             key={i}
-            className={`tag ${c('item-tag')} ${
-              searchQuery && tag.toLocaleLowerCase().contains(searchQuery) ? 'is-search-match' : ''
-            }`}
+            className={classcat([
+              'tag',
+              c('item-tag'),
+              !tagColor && `kp-tag-tone-${getSemanticTagTone(tag)}`,
+              {
+                'is-search-match':
+                  !!searchQuery && tag.toLocaleLowerCase().contains(searchQuery),
+              },
+            ])}
             style={
               tagColor && {
                 '--tag-color': tagColor.color,
@@ -187,6 +203,7 @@ export const ItemContent = memo(function ItemContent({
   searchQuery,
   showMetadata = true,
   isStatic,
+  onOpenQuickEdit,
 }: ItemContentProps) {
   const { stateManager, filePath, boardModifiers } = useContext(KanbanContext);
   const getDateColor = useGetDateColorFn(stateManager);
@@ -274,6 +291,15 @@ export const ItemContent = memo(function ItemContent({
     );
   }
 
+  const priority = item.data.metadata.priority;
+  const startDateStr = item.data.metadata.startDateStr;
+  const dueDateStr = item.data.metadata.dueDateStr;
+  const dateBadgeText = formatDateBadgeText(startDateStr, dueDateStr, undefined, getLocaleCode());
+  const dateUrgency = getDateUrgency(dueDateStr, item.data.checked);
+  const hasIsoDate = !!dateBadgeText;
+  const tags = item.data.metadata.tags || [];
+  const hasPills = !!priority || hasIsoDate || tags.length > 0;
+
   return (
     <div onClick={onWrapperClick} className={c('item-title')}>
       {isStatic ? (
@@ -295,15 +321,63 @@ export const ItemContent = memo(function ItemContent({
       )}
       {showMetadata && (
         <div className={c('item-metadata')}>
-          <RelativeDate item={item} stateManager={stateManager} />
-          <DateAndTime
-            item={item}
-            stateManager={stateManager}
-            filePath={filePath}
-            getDateColor={getDateColor}
-          />
+          {hasPills && (
+            <div className="kp-card-pills">
+              {priority && (
+                <span
+                  className={classcat([
+                    'kp-pill',
+                    'kp-priority-pill',
+                    `is-priority-${priority.toLowerCase()}`,
+                  ])}
+                  onClick={(e) => {
+                    if (!onOpenQuickEdit) return;
+                    e.stopPropagation();
+                    onOpenQuickEdit();
+                  }}
+                >
+                  {priority}
+                </span>
+              )}
+              {hasIsoDate && (
+                <span
+                  className={classcat([
+                    'kp-pill',
+                    'kp-date-pill',
+                    `is-${dateUrgency}`,
+                  ])}
+                  aria-label={
+                    dateUrgency === 'overdue'
+                      ? bi('已逾期，点击修改日期', 'Overdue — click to edit dates')
+                      : dateUrgency === 'due-soon'
+                        ? bi('临期（2天内到期），点击修改日期', 'Due soon (within 2 days) — click to edit dates')
+                        : bi('点击修改日期', 'Click to edit dates')
+                  }
+                  onClick={(e) => {
+                    if (!onOpenQuickEdit) return;
+                    e.stopPropagation();
+                    onOpenQuickEdit();
+                  }}
+                >
+                  <Icon name="lucide-calendar" />
+                  <span>{dateBadgeText}</span>
+                </span>
+              )}
+              <Tags tags={tags} searchQuery={searchQuery} />
+            </div>
+          )}
+          {!hasIsoDate && (
+            <>
+              <RelativeDate item={item} stateManager={stateManager} />
+              <DateAndTime
+                item={item}
+                stateManager={stateManager}
+                filePath={filePath}
+                getDateColor={getDateColor}
+              />
+            </>
+          )}
           <InlineMetadata item={item} stateManager={stateManager} />
-          <Tags tags={item.data.metadata.tags} searchQuery={searchQuery} />
         </div>
       )}
     </div>

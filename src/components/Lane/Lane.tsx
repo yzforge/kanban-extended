@@ -53,7 +53,9 @@ function DraggableLaneRaw({
   const laneStyles = useMemo(
     () =>
       !(isCollapsed && collapseDir === 'horizontal') && (fullWidth || laneWidth)
-        ? { width: fullWidth ? '100%' : `${laneWidth}px` }
+        ? fullWidth
+          ? { width: '100%' }
+          : { width: `${laneWidth}px`, flex: '0 0 auto', maxWidth: 'none' }
         : undefined,
     [fullWidth, laneWidth, isCollapsed]
   );
@@ -137,6 +139,11 @@ function DraggableLaneRaw({
     };
   }, [isCollapsed, laneIndex, isStatic]);
 
+  const visibleCount = useMemo(() => {
+    if (!search?.isFiltering) return lane.children.length;
+    return lane.children.filter((item) => search.items.has(item)).length;
+  }, [lane.children, search]);
+
   return (
     <SortContext.Provider value={lane.data.sorted ?? null}>
       <div
@@ -164,9 +171,10 @@ function DraggableLaneRaw({
               setIsItemInputVisible={isCompactPrepend ? setEditState : undefined}
               isCollapsed={isCollapsed}
               toggleIsCollapsed={toggleIsCollapsed}
+              visibleCount={visibleCount}
             />
 
-            {!search?.query && !isCollapsed && shouldPrepend && (
+            {!search?.isFiltering && !isCollapsed && shouldPrepend && (
               <ItemForm
                 addItems={addItems}
                 hideButton={isCompactPrepend}
@@ -206,7 +214,7 @@ function DraggableLaneRaw({
               </DroppableComponent>
             )}
 
-            {!search?.query && !isCollapsed && !shouldPrepend && (
+            {!search?.isFiltering && !isCollapsed && !shouldPrepend && (
               <ItemForm addItems={addItems} editState={editState} setEditState={setEditState} />
             )}
           </CollapsedDropArea>
@@ -224,7 +232,6 @@ export interface LanesProps {
 }
 
 function LanesRaw({ lanes, collapseDir }: LanesProps) {
-  const search = useContext(SearchContext);
   const { view } = useContext(KanbanContext);
   const boardView = view.useViewState(frontmatterKey) || 'board';
   const collapseState = view.useViewState('list-collapse') || [];
@@ -235,7 +242,7 @@ function LanesRaw({ lanes, collapseDir }: LanesProps) {
         return (
           <DraggableLane
             collapseDir={collapseDir}
-            isCollapsed={(search?.query && !search.lanes.has(lane)) || !!collapseState[i]}
+            isCollapsed={!!collapseState[i]}
             key={boardView + lane.id}
             lane={lane}
             laneIndex={i}

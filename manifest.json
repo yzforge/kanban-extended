@@ -1,11 +1,10 @@
 {
-	"id": "obsidian-kanban",
-	"name": "Kanban",
-	"version": "2.0.51",
-	"minAppVersion": "1.0.0",
-	"description": "Create markdown-backed Kanban boards in Obsidian.",
-	"author": "mgmeyers",
-	"authorUrl": "https://github.com/mgmeyers/obsidian-kanban",
-	"helpUrl": "https://publish.obsidian.md/kanban/Obsidian+Kanban+Plugin",
+	"id": "kanban-plus",
+	"name": "Kanban Plus",
+	"version": "1.0.0",
+	"minAppVersion": "1.5.0",
+	"description": "Single-file Markdown Kanban board with priority swimlanes, table view, and lightweight timeline for personal development.",
+	"author": "yzforge",
+	"authorUrl": "https://github.com/yzforge",
 	"isDesktopOnly": false
 }

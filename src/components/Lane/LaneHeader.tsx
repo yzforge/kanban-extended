@@ -1,9 +1,11 @@
+import classcat from 'classcat';
 import update from 'immutability-helper';
 import { Menu } from 'obsidian';
 import { memo } from 'preact/compat';
 import { Dispatch, StateUpdater, useCallback, useContext, useEffect, useState } from 'preact/hooks';
 import { useNestedEntityPath } from 'src/dnd/components/Droppable';
-import { t } from 'src/lang/helpers';
+import { getSemanticStatusTone } from 'src/helpers/taskMetadata';
+import { bi, t } from 'src/lang/helpers';
 import { parseLaneTitle } from 'src/parsers/helpers/parser';
 
 import { getDropAction } from '../Editor/helpers';
@@ -23,6 +25,7 @@ interface LaneHeaderProps {
   setIsItemInputVisible?: Dispatch<StateUpdater<EditState>>;
   isCollapsed: boolean;
   toggleIsCollapsed: () => void;
+  visibleCount?: number;
 }
 
 interface LaneButtonProps {
@@ -30,6 +33,7 @@ interface LaneButtonProps {
   editState: EditState;
   setEditState: Dispatch<StateUpdater<EditState>>;
   setIsItemInputVisible?: Dispatch<StateUpdater<EditState>>;
+  onQuickAddTask?: () => void;
 }
 
 function LaneButtons({
@@ -37,6 +41,7 @@ function LaneButtons({
   editState,
   setEditState,
   setIsItemInputVisible,
+  onQuickAddTask,
 }: LaneButtonProps) {
   const { stateManager } = useContext(KanbanContext);
   return (
@@ -51,19 +56,32 @@ function LaneButtons({
         </a>
       ) : (
         <>
-          {setIsItemInputVisible && (
+          {onQuickAddTask ? (
             <a
-              aria-label={t('Add a card')}
-              className={`${c('lane-settings-button')} clickable-icon`}
-              onClick={() => setIsItemInputVisible({ x: 0, y: 0 })}
-              onDragOver={(e) => {
-                if (getDropAction(stateManager, e.dataTransfer)) {
-                  setIsItemInputVisible({ x: 0, y: 0 });
-                }
+              aria-label={bi('在此列新建任务', 'Add task to this list')}
+              className={`${c('lane-settings-button')} kp-lane-add-btn clickable-icon`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onQuickAddTask();
               }}
             >
-              <Icon name="lucide-plus-circle" />
+              <Icon name="lucide-plus" />
             </a>
+          ) : (
+            setIsItemInputVisible && (
+              <a
+                aria-label={t('Add a card')}
+                className={`${c('lane-settings-button')} clickable-icon`}
+                onClick={() => setIsItemInputVisible({ x: 0, y: 0 })}
+                onDragOver={(e) => {
+                  if (getDropAction(stateManager, e.dataTransfer)) {
+                    setIsItemInputVisible({ x: 0, y: 0 });
+                  }
+                }}
+              >
+                <Icon name="lucide-plus-circle" />
+              </a>
+            )
           )}
           <a
             aria-label={t('More options')}
@@ -87,11 +105,12 @@ export const LaneHeader = memo(function LaneHeader({
   setIsItemInputVisible,
   isCollapsed,
   toggleIsCollapsed,
+  visibleCount,
 }: LaneHeaderProps) {
   const [editState, setEditState] = useState<EditState>(EditingState.cancel);
   const lanePath = useNestedEntityPath(laneIndex);
 
-  const { boardModifiers } = useContext(KanbanContext);
+  const { boardModifiers, openTaskModal } = useContext(KanbanContext);
   const { settingsMenu, confirmAction, setConfirmAction } = useSettingsMenu({
     setEditState,
     path: lanePath,
@@ -142,6 +161,13 @@ export const LaneHeader = memo(function LaneHeader({
           <Icon name="chevron-down" />
         </div>
 
+        <span
+          className={classcat([
+            'kp-status-dot',
+            `kp-status-tone-${getSemanticStatusTone(lane.data.title)}`,
+          ])}
+        />
+
         <LaneTitle
           id={lane.id}
           editState={editState}
@@ -153,7 +179,7 @@ export const LaneHeader = memo(function LaneHeader({
 
         <LaneLimitCounter
           editState={editState}
-          itemCount={lane.children.length}
+          itemCount={visibleCount ?? lane.children.length}
           maxItems={lane.data.maxItems}
         />
 
@@ -161,6 +187,9 @@ export const LaneHeader = memo(function LaneHeader({
           editState={editState}
           setEditState={setEditState}
           setIsItemInputVisible={setIsItemInputVisible}
+          onQuickAddTask={
+            openTaskModal ? () => openTaskModal({ mode: 'create', laneIndex }) : undefined
+          }
           settingsMenu={settingsMenu}
         />
       </div>

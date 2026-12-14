@@ -3,22 +3,27 @@ import classcat from 'classcat';
 import update from 'immutability-helper';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/compat';
 import { KanbanView } from 'src/KanbanView';
+import { KanbanPlusViewMode, TimelineScale } from 'src/Settings';
 import { StateManager } from 'src/StateManager';
 import { useIsAnythingDragging } from 'src/dnd/components/DragOverlay';
 import { ScrollContainer } from 'src/dnd/components/ScrollContainer';
 import { SortPlaceholder } from 'src/dnd/components/SortPlaceholder';
 import { Sortable } from 'src/dnd/components/Sortable';
 import { createHTMLDndHandlers } from 'src/dnd/managers/DragManager';
-import { t } from 'src/lang/helpers';
+import { getTaskStatusDone } from 'src/parsers/helpers/inlineMetadata';
 
 import { DndScope } from '../dnd/components/Scope';
 import { getBoardModifiers } from '../helpers/boardModifiers';
 import { frontmatterKey } from '../parsers/common';
-import { Icon } from './Icon/Icon';
+import { ArchiveModal } from './Archive/ArchiveModal';
+import { TaskEditModal } from './Item/TaskEditModal';
 import { Lanes } from './Lane/Lane';
 import { LaneForm } from './Lane/LaneForm';
-import { TableView } from './Table/Table';
-import { KanbanContext, SearchContext } from './context';
+import { SwimlaneBoard } from './Swimlane/SwimlaneBoard';
+import { KanbanPlusTableView } from './Table/KanbanPlusTableView';
+import { TimelineView } from './Timeline/TimelineView';
+import { BoardToolbar } from './Toolbar/BoardToolbar';
+import { KanbanContext, PriorityFilterValue, SearchContext, TaskModalRequest } from './context';
 import { baseClassName, c, useSearchValue } from './helpers';
 import { DataTypes } from './types';
 
@@ -55,6 +60,10 @@ export const Kanban = ({ view, stateManager }: KanbanProps) => {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState<string>('');
   const [isSearching, setIsSearching] = useState<boolean>(false);
+  const [selectedPriorities, setSelectedPriorities] = useState<PriorityFilterValue[]>([]);
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [taskModalRequest, setTaskModalRequest] = useState<TaskModalRequest | null>(null);
+  const [isArchiveModalOpen, setIsArchiveModalOpen] = useState<boolean>(false);
 
   const [isLaneFormVisible, setIsLaneFormVisible] = useState<boolean>(
     boardData?.children.length === 0
@@ -65,6 +74,15 @@ export const Kanban = ({ view, stateManager }: KanbanProps) => {
   const dateColors = stateManager.useSetting('date-colors');
   const tagColors = stateManager.useSetting('tag-colors');
   const boardView = view.useViewState(frontmatterKey);
+  const savedViewMode = stateManager.useSetting('view-mode') || 'board';
+  const hideEmptySwimlanes = stateManager.useSetting('hide-empty-swimlanes') ?? true;
+  const timelineScale: TimelineScale = stateManager.useSetting('timeline-scale') || 'day';
+  const activeViewMode: KanbanPlusViewMode =
+    savedViewMode === 'swimlane' ||
+    savedViewMode === 'table' ||
+    savedViewMode === 'timeline'
+      ? savedViewMode
+      : 'board';
 
   const closeLaneForm = useCallback(() => {
     if (boardData?.children.length > 0) {
@@ -167,14 +185,86 @@ export const Kanban = ({ view, stateManager }: KanbanProps) => {
     return getBoardModifiers(view, stateManager);
   }, [stateManager, view]);
 
+  const openTaskModal = useCallback((req: TaskModalRequest) => {
+    setTaskModalRequest(req);
+  }, []);
+
+  const handleCreateTask = useCallback(
+    (laneIndex: number, rawTitle: string, completed: boolean) => {
+      if (!boardData || !boardData.children[laneIndex]) return;
+      const lane = boardData.children[laneIndex];
+      const checkChar = completed ? getTaskStatusDone() : ' ';
+      const created = stateManager.getNewItem(rawTitle, checkChar);
+      const itemWithCheck = completed
+        ? update(created, {
+            data: {
+              checked: { $set: true },
+              checkChar: { $set: checkChar },
+            },
+          })
+        : created;
+
+      const insertionMethod = stateManager.getSetting('new-card-insertion-method');
+      const shouldPrepend =
+        insertionMethod === 'prepend' || insertionMethod === 'prepend-compact';
+      boardModifiers[shouldPrepend ? 'prependItems' : 'appendItems'](
+        [laneIndex, Math.max(0, lane.children.length - 1)],
+        [itemWithCheck]
+      );
+    },
+    [boardData, boardModifiers, stateManager]
+  );
+
+  const handleTogglePriority = useCallback((p: PriorityFilterValue) => {
+    setSelectedPriorities((prev) =>
+      prev.includes(p) ? prev.filter((item) => item !== p) : [...prev, p]
+    );
+  }, []);
+
+  const handleToggleTag = useCallback((tag: string) => {
+    const lower = tag.toLocaleLowerCase();
+    setSelectedTags((prev) =>
+      prev.some((t) => t.toLocaleLowerCase() === lower)
+        ? prev.filter((t) => t.toLocaleLowerCase() !== lower)
+        : [...prev, tag]
+    );
+  }, []);
+
+  const handleClearFilters = useCallback(() => {
+    setSearchQuery('');
+    setDebouncedSearchQuery('');
+    setIsSearching(false);
+    setSelectedPriorities([]);
+    setSelectedTags([]);
+  }, []);
+
+  const handleViewModeChange = useCallback(
+    (mode: KanbanPlusViewMode) => {
+      stateManager.updateBoardSetting('view-mode', mode);
+    },
+    [stateManager]
+  );
+
+  const handleToggleHideEmptySwimlanes = useCallback(() => {
+    stateManager.updateBoardSetting('hide-empty-swimlanes', !hideEmptySwimlanes);
+  }, [stateManager, hideEmptySwimlanes]);
+
+  const handleTimelineScaleChange = useCallback(
+    (scale: TimelineScale) => {
+      stateManager.updateBoardSetting('timeline-scale', scale);
+    },
+    [stateManager]
+  );
+
   const kanbanContext = useMemo(() => {
     return {
       view,
       stateManager,
       boardModifiers,
       filePath,
+      openTaskModal,
     };
-  }, [view, stateManager, boardModifiers, filePath, dateColors, tagColors]);
+  }, [view, stateManager, boardModifiers, filePath, dateColors, tagColors, openTaskModal]);
 
   const html5DragHandlers = createHTMLDndHandlers(stateManager);
 
@@ -207,7 +297,10 @@ export const Kanban = ({ view, stateManager }: KanbanProps) => {
     debouncedSearchQuery,
     setSearchQuery,
     setDebouncedSearchQuery,
-    setIsSearching
+    setIsSearching,
+    selectedPriorities,
+    selectedTags,
+    handleToggleTag
   );
 
   return (
@@ -218,51 +311,62 @@ export const Kanban = ({ view, stateManager }: KanbanProps) => {
             ref={rootRef}
             className={classcat([
               baseClassName,
+              'kp-root',
               {
-                'something-is-dragging': isAnythingDragging,
+                'something-is-dragging': activeViewMode === 'board' && isAnythingDragging,
               },
               ...getCSSClass(boardData.data.frontmatter),
             ])}
-            {...html5DragHandlers}
+            {...(activeViewMode === 'board' ? html5DragHandlers : {})}
           >
+            <BoardToolbar
+              boardData={boardData}
+              viewMode={activeViewMode}
+              onViewModeChange={handleViewModeChange}
+              searchQuery={searchQuery}
+              onSearchQueryChange={setSearchQuery}
+              searchInputRef={searchRef}
+              selectedPriorities={selectedPriorities}
+              onTogglePriority={handleTogglePriority}
+              selectedTags={selectedTags}
+              onToggleTag={handleToggleTag}
+              onClearFilters={handleClearFilters}
+              matchedCount={searchValue.items.size}
+              isFiltering={searchValue.isFiltering}
+              archiveCount={boardData.data.archive.length}
+              onOpenArchive={() => setIsArchiveModalOpen(true)}
+              hideEmptySwimlanes={hideEmptySwimlanes}
+              onToggleHideEmptySwimlanes={handleToggleHideEmptySwimlanes}
+              onQuickCreateTask={() => {
+                if (boardData.children.length > 0) {
+                  setTaskModalRequest({ mode: 'create', laneIndex: 0 });
+                } else {
+                  setIsLaneFormVisible(true);
+                }
+              }}
+            />
             {(isLaneFormVisible || boardData.children.length === 0) && (
               <LaneForm onNewLane={onNewLane} closeLaneForm={closeLaneForm} />
             )}
-            {isSearching && (
-              <div className={c('search-wrapper')}>
-                <input
-                  ref={searchRef}
-                  value={searchQuery}
-                  onChange={(e) => {
-                    setSearchQuery((e.target as HTMLInputElement).value);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Escape') {
-                      setSearchQuery('');
-                      setDebouncedSearchQuery('');
-                      (e.target as HTMLInputElement).blur();
-                      setIsSearching(false);
-                    }
-                  }}
-                  type="text"
-                  className={c('filter-input')}
-                  placeholder={t('Search...')}
-                />
-                <a
-                  className={`${c('search-cancel-button')} clickable-icon`}
-                  onClick={() => {
-                    setSearchQuery('');
-                    setDebouncedSearchQuery('');
-                    setIsSearching(false);
-                  }}
-                  aria-label={t('Cancel')}
-                >
-                  <Icon name="lucide-x" />
-                </a>
-              </div>
-            )}
-            {boardView === 'table' ? (
-              <TableView boardData={boardData} stateManager={stateManager} />
+            {activeViewMode === 'swimlane' ? (
+              <SwimlaneBoard
+                boardData={boardData}
+                stateManager={stateManager}
+                hideEmptySwimlanes={hideEmptySwimlanes}
+              />
+            ) : activeViewMode === 'table' ? (
+              <KanbanPlusTableView
+                boardData={boardData}
+                stateManager={stateManager}
+                onCreateTask={handleCreateTask}
+              />
+            ) : activeViewMode === 'timeline' ? (
+              <TimelineView
+                boardData={boardData}
+                stateManager={stateManager}
+                scale={timelineScale}
+                onScaleChange={handleTimelineScaleChange}
+              />
             ) : (
               <ScrollContainer
                 id={view.id}
@@ -287,6 +391,22 @@ export const Kanban = ({ view, stateManager }: KanbanProps) => {
                   </Sortable>
                 </div>
               </ScrollContainer>
+            )}
+            {taskModalRequest && boardData.children.length > 0 && (
+              <TaskEditModal
+                request={taskModalRequest}
+                boardData={boardData}
+                stateManager={stateManager}
+                onClose={() => setTaskModalRequest(null)}
+                onCreateTask={handleCreateTask}
+              />
+            )}
+            {isArchiveModalOpen && (
+              <ArchiveModal
+                boardData={boardData}
+                stateManager={stateManager}
+                onClose={() => setIsArchiveModalOpen(false)}
+              />
             )}
           </div>
         </SearchContext.Provider>

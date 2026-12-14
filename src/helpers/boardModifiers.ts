@@ -16,6 +16,7 @@ import {
 
 import { generateInstanceId } from '../components/helpers';
 import { Board, DataTypes, Item, Lane } from '../components/types';
+import { PriorityLevel } from './taskMetadata';
 
 export interface BoardModifiers {
   appendItems: (path: Path, items: Item[]) => void;
@@ -32,6 +33,24 @@ export interface BoardModifiers {
   archiveLaneItems: (path: Path) => void;
   deleteEntity: (path: Path) => void;
   updateItem: (path: Path, item: Item) => void;
+  updateItemMetadata: (
+    path: Path,
+    updates: {
+      titleFirstLine?: string;
+      laneIndex?: number;
+      priority?: PriorityLevel | null;
+      startDateStr?: string | null;
+      dueDateStr?: string | null;
+      tags?: string[];
+      completed?: boolean;
+    }
+  ) => void;
+  moveItemWithPriority: (
+    fromPath: Path,
+    toLaneIndex: number,
+    toItemIndex: number,
+    targetPriority: PriorityLevel | null
+  ) => void;
   archiveItem: (path: Path) => void;
   duplicateEntity: (path: Path) => void;
 }
@@ -228,6 +247,14 @@ export function getBoardModifiers(view: KanbanView, stateManager: StateManager):
           },
         });
       });
+    },
+
+    updateItemMetadata: (path, updates) => {
+      stateManager.updateItemMetadata(path, updates);
+    },
+
+    moveItemWithPriority: (fromPath, toLaneIndex, toItemIndex, targetPriority) => {
+      stateManager.moveItemWithPriority(fromPath, toLaneIndex, toItemIndex, targetPriority);
     },
 
     archiveItem: (path: Path) => {

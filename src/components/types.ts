@@ -1,6 +1,7 @@
 import { TFile } from 'obsidian';
 import { KanbanSettings } from 'src/Settings';
 import { Nestable } from 'src/dnd/types';
+import { PriorityLevel } from 'src/helpers/taskMetadata';
 import { InlineField } from 'src/parsers/helpers/inlineMetadata';
 import { FileAccessor } from 'src/parsers/helpers/parser';
 
@@ -67,6 +68,11 @@ export interface FileMetadata {
 export interface ItemMetadata {
   dateStr?: string;
   date?: moment.Moment;
+  startDateStr?: string | null;
+  dueDateStr?: string | null;
+  startDate?: moment.Moment | null;
+  dueDate?: moment.Moment | null;
+  priority?: PriorityLevel | null;
   timeStr?: string;
   time?: moment.Moment;
   tags?: string[];

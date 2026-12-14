@@ -1,5 +1,3 @@
-import Choices, { Choices as IChoices } from 'choices.js';
-import update from 'immutability-helper';
 import { App, Setting, TFile, TFolder, Vault } from 'obsidian';
 
 import { KanbanSettings, SettingsManager } from './Settings';
@@ -10,25 +8,28 @@ export const defaultDateTrigger = '@';
 export const defaultTimeTrigger = '@@';
 export const defaultMetadataPosition = 'body';
 
-export function getFolderChoices(app: App) {
-  const folderList: IChoices.Choice[] = [];
+export interface SelectChoice {
+  value: string;
+  label: string;
+}
+
+export function getFolderChoices(app: App): SelectChoice[] {
+  const folderList: SelectChoice[] = [];
 
   Vault.recurseChildren(app.vault.getRoot(), (f) => {
     if (f instanceof TFolder) {
       folderList.push({
         value: f.path,
         label: f.path,
-        selected: false,
-        disabled: false,
       });
     }
   });
 
-  return folderList;
+  return folderList.sort((a, b) => a.label.localeCompare(b.label, 'zh-CN'));
 }
 
-export function getTemplateChoices(app: App, folderStr?: string) {
-  const fileList: IChoices.Choice[] = [];
+export function getTemplateChoices(app: App, folderStr?: string): SelectChoice[] {
+  const fileList: SelectChoice[] = [];
 
   let folder = folderStr ? app.vault.getAbstractFileByPath(folderStr) : null;
 
@@ -41,13 +42,11 @@ export function getTemplateChoices(app: App, folderStr?: string) {
       fileList.push({
         value: f.path,
         label: f.basename,
-        selected: false,
-        disabled: false,
       });
     }
   });
 
-  return fileList;
+  return fileList.sort((a, b) => a.label.localeCompare(b.label, 'zh-CN'));
 }
 
 export function getListOptions(app: App) {
@@ -70,7 +69,7 @@ export function getListOptions(app: App) {
 }
 
 interface CreateSearchSelectParams {
-  choices: IChoices.Choice[];
+  choices: SelectChoice[];
   key: keyof KanbanSettings;
   warningText?: string;
   local: boolean;
@@ -87,95 +86,47 @@ export function createSearchSelect({
   manager,
 }: CreateSearchSelectParams) {
   return (setting: Setting) => {
-    setting.controlEl.createEl('select', {}, (el) => {
-      // el must be in the dom, so we setTimeout
-      el.win.setTimeout(() => {
-        let list = choices;
+    const [value, globalValue] = manager.getSetting(key, local);
 
-        const [value, globalValue] = manager.getSetting(key, local);
+    setting.addDropdown((dropdown) => {
+      const globalMatch =
+        typeof globalValue === 'string' && globalValue
+          ? choices.find((c) => c.value === globalValue)
+          : undefined;
 
-        let didSetPlaceholder = false;
-        if (globalValue) {
-          const index = list.findIndex((f) => f.value === globalValue);
+      dropdown.addOption(
+        '',
+        globalMatch ? `${globalMatch.label}（${t('default')}）` : placeHolderStr
+      );
 
-          if (index > -1) {
-            didSetPlaceholder = true;
-            const choice = choices[index];
+      for (const item of choices) {
+        if (globalMatch && item.value === globalMatch.value) continue;
+        dropdown.addOption(item.value, item.label);
+      }
 
-            list = update(list, {
-              $splice: [[index, 1]],
-              $unshift: [
-                update(choice, {
-                  placeholder: {
-                    $set: true,
-                  },
-                  value: {
-                    $set: '',
-                  },
-                  label: {
-                    $apply: (v) => `${v} (${t('default')})`,
-                  },
-                }),
-              ],
-            });
-          }
-        }
+      if (typeof value === 'string' && choices.some((c) => c.value === value)) {
+        dropdown.setValue(value);
+      } else {
+        dropdown.setValue('');
+      }
 
-        if (!didSetPlaceholder) {
-          list = update(list, {
-            $unshift: [
-              {
-                placeholder: true,
-                value: '',
-                label: placeHolderStr,
-                selected: false,
-                disabled: false,
-              },
-            ],
+      dropdown.onChange((val) => {
+        if (val) {
+          manager.applySettingsUpdate({
+            [key]: { $set: val },
+          });
+        } else {
+          manager.applySettingsUpdate({
+            $unset: [key],
           });
         }
-
-        const c = new Choices(el, {
-          placeholder: true,
-          position: 'bottom' as 'auto',
-          searchPlaceholderValue: t('Search...'),
-          searchEnabled: list.length > 10,
-          choices: list,
-        }).setChoiceByValue('');
-
-        if (value && typeof value === 'string' && list.findIndex((f) => f.value === value) > -1) {
-          c.setChoiceByValue(value);
-        }
-
-        const onChange = (e: CustomEvent) => {
-          const val = e.detail.value;
-
-          if (val) {
-            manager.applySettingsUpdate({
-              [key]: {
-                $set: val,
-              },
-            });
-          } else {
-            manager.applySettingsUpdate({
-              $unset: [key],
-            });
-          }
-        };
-
-        el.addEventListener('change', onChange);
-
-        manager.cleanupFns.push(() => {
-          c.destroy();
-          el.removeEventListener('change', onChange);
-        });
       });
-
-      if (warningText) {
-        setting.descEl.createDiv({}, (div) => {
-          div.createEl('strong', { text: warningText });
-        });
-      }
     });
+
+    if (warningText) {
+      setting.descEl.createDiv({}, (div) => {
+        div.createEl('strong', { text: warningText });
+      });
+    }
   };
 }

@@ -19,7 +19,7 @@ import { DateSuggest, TimeSuggest } from './components/Editor/suggest';
 import { getParentWindow } from './dnd/util/getWindow';
 import { hasFrontmatterKey } from './helpers';
 import { t } from './lang/helpers';
-import { basicFrontmatter, frontmatterKey } from './parsers/common';
+import { frontmatterKey, getBasicFrontmatter } from './parsers/common';
 
 interface WindowRegistry {
   viewMap: Map<string, KanbanView>;
@@ -347,7 +347,7 @@ export default class KanbanPlugin extends Plugin {
         t('Untitled Kanban')
       );
 
-      await this.app.vault.modify(kanban, basicFrontmatter);
+      await this.app.vault.modify(kanban, getBasicFrontmatter());
       await this.app.workspace.getLeaf().setViewState({
         type: kanbanViewType,
         state: { file: kanban.path },
@@ -636,7 +636,7 @@ export default class KanbanPlugin extends Plugin {
         if (checking) return isFileEmpty;
         if (isFileEmpty) {
           app.vault
-            .modify(activeView.file, basicFrontmatter)
+            .modify(activeView.file, getBasicFrontmatter())
             .then(() => {
               this.setKanbanView(activeView.leaf);
             })
@@ -779,17 +779,18 @@ export default class KanbanPlugin extends Plugin {
 
         setViewState(next) {
           return function (state: ViewState, ...rest: any[]) {
+            const stateFile = typeof state.state?.file === 'string' ? state.state.file : '';
             if (
               // Don't force kanban mode during shutdown
               self._loaded &&
               // If we have a markdown file
               state.type === 'markdown' &&
-              state.state?.file &&
+              stateFile &&
               // And the current mode of the file is not set to markdown
-              self.kanbanFileModes[this.id || state.state.file] !== 'markdown'
+              self.kanbanFileModes[this.id || stateFile] !== 'markdown'
             ) {
               // Then check for the kanban frontMatterKey
-              const cache = self.app.metadataCache.getCache(state.state.file);
+              const cache = self.app.metadataCache.getCache(stateFile);
 
               if (cache?.frontmatter && cache.frontmatter[frontmatterKey]) {
                 // If we have it, force the view type to kanban
@@ -798,7 +799,7 @@ export default class KanbanPlugin extends Plugin {
                   type: kanbanViewType,
                 };
 
-                self.kanbanFileModes[state.state.file] = kanbanViewType;
+                self.kanbanFileModes[stateFile] = kanbanViewType;
 
                 return next.apply(this, [newState, ...rest]);
               }

@@ -7,7 +7,7 @@ import { Icon } from '../components/Icon/Icon';
 import { c, generateInstanceId } from '../components/helpers';
 import { DateColor, DateColorSetting, DateColorSettingTemplate } from '../components/types';
 import { getParentBodyElement } from '../dnd/util/getWindow';
-import { t } from '../lang/helpers';
+import { bi, t } from '../lang/helpers';
 import { ColorPickerInput } from './TagColorSettings';
 
 interface ItemProps {
@@ -95,10 +95,10 @@ function Item({
                       });
                     }}
                   >
-                    <option value="hours">Hours</option>
-                    <option value="days">Days</option>
-                    <option value="weeks">Weeks</option>
-                    <option value="months">Months</option>
+                    <option value="hours">{bi('小时', 'hours')}</option>
+                    <option value="days">{bi('天', 'days')}</option>
+                    <option value="weeks">{bi('周', 'weeks')}</option>
+                    <option value="months">{bi('月', 'months')}</option>
                   </select>
                   <select
                     className="dropdown"

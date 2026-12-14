@@ -4,7 +4,7 @@ import { StateManager } from 'src/StateManager';
 import { anyToString } from 'src/components/Item/MetadataTable';
 import { Board, FileMetadata, Item } from 'src/components/types';
 import { defaultSort } from 'src/helpers/util';
-import { t } from 'src/lang/helpers';
+import { isChineseLocale, t } from 'src/lang/helpers';
 
 export const frontmatterKey = 'kanban-plugin';
 
@@ -22,9 +22,18 @@ export interface BaseFormat {
 
 export const completeString = `**${t('Complete')}**`;
 export const archiveString = '***';
-export const basicFrontmatter = ['---', '', `${frontmatterKey}: board`, '', '---', '', ''].join(
-  '\n'
-);
+export function getBasicFrontmatter(): string {
+  const lanes = isChineseLocale()
+    ? ['想法', '待办', '进行中', '已完成']
+    : ['Ideas', 'Todo', 'In Progress', 'Done'];
+  const lines = ['---', `${frontmatterKey}: board`, '---', ''];
+  for (const name of lanes) {
+    lines.push(`## ${name}`, '');
+  }
+  return lines.join('\n');
+}
+
+export const basicFrontmatter = getBasicFrontmatter();
 
 export function settingsToCodeblock(board: Board): string {
   return [

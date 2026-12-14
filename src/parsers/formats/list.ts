@@ -16,6 +16,7 @@ import {
   LaneTemplate,
 } from 'src/components/types';
 import { laneTitleWithMaxItems } from 'src/helpers';
+import { normalizePriority, parseDateRangeString } from 'src/helpers/taskMetadata';
 import { defaultSort } from 'src/helpers/util';
 import { t } from 'src/lang/helpers';
 import { visit } from 'unist-util-visit';
@@ -98,6 +99,11 @@ export function listItemToItemData(stateManager: StateManager, md: string, item:
     metadata: {
       dateStr: undefined,
       date: undefined,
+      startDateStr: null,
+      dueDateStr: null,
+      startDate: null,
+      dueDate: null,
+      priority: null,
       time: undefined,
       timeStr: undefined,
       tags: [],
@@ -127,6 +133,18 @@ export function listItemToItemData(stateManager: StateManager, md: string, item:
         genericNode.type === 'hashtag' &&
         !(parent.children.first() as any)?.value?.startsWith('```')
       ) {
+        const parsedPriority = normalizePriority(genericNode.value);
+        if (parsedPriority) {
+          if (!itemData.metadata.priority) {
+            itemData.metadata.priority = parsedPriority;
+          }
+          title = markRangeForDeletion(title, {
+            start: node.position.start.offset - itemBoundary.start,
+            end: node.position.end.offset - itemBoundary.start,
+          });
+          return true;
+        }
+
         if (!itemData.metadata.tags) {
           itemData.metadata.tags = [];
         }
@@ -143,7 +161,11 @@ export function listItemToItemData(stateManager: StateManager, md: string, item:
       }
 
       if (genericNode.type === 'date' || genericNode.type === 'dateLink') {
-        itemData.metadata.dateStr = (genericNode as DateNode).date;
+        const rawDate = (genericNode as DateNode).date;
+        itemData.metadata.dateStr = rawDate;
+        const parsedRange = parseDateRangeString(rawDate);
+        itemData.metadata.startDateStr = parsedRange.startDateStr;
+        itemData.metadata.dueDateStr = parsedRange.dueDateStr;
 
         if (moveDates) {
           title = markRangeForDeletion(title, {
@@ -191,7 +213,9 @@ export function listItemToItemData(stateManager: StateManager, md: string, item:
     }
   );
 
-  itemData.title = preprocessTitle(stateManager, dedentNewLines(executeDeletion(title)));
+  const fullPreprocessedTitle = preprocessTitle(stateManager, dedentNewLines(executeDeletion(title)));
+  // Render crisp single-level task title across cards & tables while preserving full multi-line titleRaw losslessly
+  itemData.title = fullPreprocessedTitle.split(/\r?\n/)[0].trim();
 
   const firstLineEnd = itemData.title.indexOf('\n');
   const inlineFields = extractInlineFields(itemData.title, true);
@@ -228,7 +252,12 @@ export function listItemToItemData(stateManager: StateManager, md: string, item:
 }
 
 function isArchiveLane(child: Content, children: Content[], currentIndex: number) {
-  if (child.type !== 'heading' || toString(child, { includeImageAlt: false }) !== t('Archive')) {
+  if (child.type !== 'heading') {
+    return false;
+  }
+
+  const headingText = toString(child, { includeImageAlt: false }).trim();
+  if (headingText !== t('Archive') && headingText !== 'Archive' && headingText !== '归档') {
     return false;
   }
 

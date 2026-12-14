@@ -1,6 +1,6 @@
 import Preact from 'preact/compat';
 import { Dispatch, StateUpdater } from 'preact/hooks';
-import { t } from 'src/lang/helpers';
+import { bi, t } from 'src/lang/helpers';
 
 import { Icon } from '../Icon/Icon';
 import { c } from '../helpers';
@@ -10,12 +10,18 @@ interface ItemMenuButtonProps {
   editState: EditState;
   setEditState: Dispatch<StateUpdater<EditState>>;
   showMenu: (e: MouseEvent, internalLinkPath?: string) => void;
+  onQuickEdit?: () => void;
+  onCreateOrOpenNote?: () => void;
+  hasLinkedNote?: boolean;
 }
 
 export const ItemMenuButton = Preact.memo(function ItemMenuButton({
   editState,
   setEditState,
   showMenu,
+  onQuickEdit,
+  onCreateOrOpenNote,
+  hasLinkedNote,
 }: ItemMenuButtonProps) {
   const ignoreAttr = Preact.useMemo(() => {
     if (editState) {
@@ -40,15 +46,49 @@ export const ItemMenuButton = Preact.memo(function ItemMenuButton({
           <Icon name="lucide-x" />
         </a>
       ) : (
-        <a
-          data-ignore-drag={true}
-          onPointerDown={(e) => e.preventDefault()}
-          onClick={showMenu as any}
-          className={`${c('item-postfix-button')} clickable-icon`}
-          aria-label={t('More options')}
-        >
-          <Icon name="lucide-more-vertical" />
-        </a>
+        <>
+          {onCreateOrOpenNote && (
+            <a
+              data-ignore-drag={true}
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                e.stopPropagation();
+                onCreateOrOpenNote();
+              }}
+              className={`${c('item-postfix-button')} clickable-icon`}
+              aria-label={
+                hasLinkedNote
+                  ? bi('打开任务详情文档', 'Open task detail note')
+                  : bi('创建任务详情文档 (.md)', 'Create task detail note (.md)')
+              }
+            >
+              <Icon name={hasLinkedNote ? 'lucide-file-text' : 'lucide-file-plus-2'} />
+            </a>
+          )}
+          {onQuickEdit && (
+            <a
+              data-ignore-drag={true}
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                e.stopPropagation();
+                onQuickEdit();
+              }}
+              className={`${c('item-postfix-button')} clickable-icon`}
+              aria-label={bi('编辑任务属性', 'Edit task properties')}
+            >
+              <Icon name="lucide-pencil" />
+            </a>
+          )}
+          <a
+            data-ignore-drag={true}
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={showMenu as any}
+            className={`${c('item-postfix-button')} clickable-icon`}
+            aria-label={t('More options')}
+          >
+            <Icon name="lucide-more-vertical" />
+          </a>
+        </>
       )}
     </div>
   );

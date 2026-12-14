@@ -12,6 +12,7 @@ import {
 import { Droppable, useNestedEntityPath } from 'src/dnd/components/Droppable';
 import { DndManagerContext } from 'src/dnd/components/context';
 import { useDragHandle } from 'src/dnd/managers/DragManager';
+import { createOrOpenTaskDetailNote, getLinkedTaskNote } from 'src/helpers/taskNoteService';
 import { frontmatterKey } from 'src/parsers/common';
 
 import { KanbanContext, SearchContext } from '../context';
@@ -46,7 +47,7 @@ const ItemInner = memo(function ItemInner({
   searchQuery,
   isStatic,
 }: ItemInnerProps) {
-  const { stateManager, boardModifiers } = useContext(KanbanContext);
+  const { stateManager, boardModifiers, openTaskModal } = useContext(KanbanContext);
   const [editState, setEditState] = useState<EditState>(EditingState.cancel);
 
   const dndManager = useContext(DndManagerContext);
@@ -70,10 +71,38 @@ const ItemInner = memo(function ItemInner({
 
   const path = useNestedEntityPath();
 
+  const onOpenQuickEdit = useCallback(() => {
+    if (openTaskModal && path.length >= 2) {
+      openTaskModal({
+        mode: 'edit',
+        laneIndex: path[0],
+        path,
+        item,
+      });
+    } else {
+      setEditState({ x: 0, y: 0 });
+    }
+  }, [openTaskModal, path, item, setEditState]);
+
+  const hasLinkedNote = !!getLinkedTaskNote(stateManager, item);
+
+  const onCreateOrOpenNote = useCallback(() => {
+    if (path.length < 2) return;
+    const laneTitle = stateManager.state?.children?.[path[0]]?.data.title;
+    void createOrOpenTaskDetailNote({
+      stateManager,
+      boardModifiers,
+      item,
+      path,
+      laneTitle,
+    });
+  }, [stateManager, boardModifiers, item, path]);
+
   const showItemMenu = useItemMenu({
     boardModifiers,
     item,
     setEditState: setEditState,
+    openQuickEdit: onOpenQuickEdit,
     stateManager,
     path,
   });
@@ -93,8 +122,21 @@ const ItemInner = memo(function ItemInner({
   );
 
   const onDoubleClick: JSX.MouseEventHandler<HTMLDivElement> = useCallback(
-    (e) => setEditState({ x: e.clientX, y: e.clientY }),
-    [setEditState]
+    (e) => {
+      if (isStatic || isEditing(editState)) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target?.closest('a, input, button, .clickable-icon')
+      ) {
+        return;
+      }
+      if (e.shiftKey || !openTaskModal) {
+        setEditState({ x: e.clientX, y: e.clientY });
+      } else {
+        onOpenQuickEdit();
+      }
+    },
+    [isStatic, editState, openTaskModal, setEditState, onOpenQuickEdit]
   );
 
   const ignoreAttr = useMemo(() => {
@@ -129,8 +171,16 @@ const ItemInner = memo(function ItemInner({
           setEditState={setEditState}
           editState={editState}
           isStatic={isStatic}
+          onOpenQuickEdit={onOpenQuickEdit}
         />
-        <ItemMenuButton editState={editState} setEditState={setEditState} showMenu={showItemMenu} />
+        <ItemMenuButton
+          editState={editState}
+          setEditState={setEditState}
+          showMenu={showItemMenu}
+          onQuickEdit={onOpenQuickEdit}
+          onCreateOrOpenNote={onCreateOrOpenNote}
+          hasLinkedNote={hasLinkedNote}
+        />
       </div>
       <ItemMetadata searchQuery={isMatch ? searchQuery : undefined} item={item} />
     </div>
@@ -157,7 +207,18 @@ export const DraggableItem = memo(function DraggableItem(props: DraggableItemPro
       }}
       className={c('item-wrapper')}
     >
-      <div ref={elementRef} className={classcat([c('item'), ...classModifiers])}>
+      <div
+        ref={elementRef}
+        className={classcat([
+          c('item'),
+          ...classModifiers,
+          {
+            'is-completed': innerProps.item.data.checked,
+            [`kp-has-priority-${innerProps.item.data.metadata.priority?.toLowerCase()}`]:
+              !!innerProps.item.data.metadata.priority,
+          },
+        ])}
+      >
         {props.isStatic ? (
           <ItemInner
             {...innerProps}
@@ -195,7 +256,7 @@ export const Items = memo(function Items({ isStatic, items, shouldMarkItemsCompl
   return (
     <>
       {items.map((item, i) => {
-        return search?.query && !search.items.has(item) ? null : (
+        return search?.isFiltering && !search.items.has(item) ? null : (
           <DraggableItem
             key={boardView + item.id}
             item={item}

@@ -1,13 +1,14 @@
 import update from 'immutability-helper';
-import { Menu, Platform, TFile, TFolder } from 'obsidian';
+import { Menu, Platform } from 'obsidian';
 import { Dispatch, StateUpdater, useCallback } from 'preact/hooks';
 import { StateManager } from 'src/StateManager';
 import { Path } from 'src/dnd/types';
 import { moveEntity } from 'src/dnd/util/data';
-import { t } from 'src/lang/helpers';
+import { createOrOpenTaskDetailNote, getLinkedTaskNote } from 'src/helpers/taskNoteService';
+import { bi, t } from 'src/lang/helpers';
 
 import { BoardModifiers } from '../../helpers/boardModifiers';
-import { applyTemplate, escapeRegExpStr, generateInstanceId } from '../helpers';
+import { escapeRegExpStr, generateInstanceId } from '../helpers';
 import { EditState, Item } from '../types';
 import {
   constructDatePicker,
@@ -25,6 +26,7 @@ const condenceWhiteSpaceRE = /\s+/g;
 
 interface UseItemMenuParams {
   setEditState: Dispatch<StateUpdater<EditState>>;
+  openQuickEdit?: () => void;
   item: Item;
   path: Path;
   boardModifiers: BoardModifiers;
@@ -33,6 +35,7 @@ interface UseItemMenuParams {
 
 export function useItemMenu({
   setEditState,
+  openQuickEdit,
   item,
   path,
   boardModifiers,
@@ -44,53 +47,41 @@ export function useItemMenu({
       const hasDate = !!item.data.metadata.date;
       const hasTime = !!item.data.metadata.time;
 
-      const menu = new Menu().addItem((i) => {
+      const menu = new Menu();
+
+      if (openQuickEdit) {
+        menu.addItem((i) => {
+          i.setIcon('lucide-sliders-horizontal')
+            .setTitle(bi('编辑任务属性...', 'Edit task properties...'))
+            .onClick(() => openQuickEdit());
+        });
+      }
+
+      menu.addItem((i) => {
         i.setIcon('lucide-edit')
           .setTitle(t('Edit card'))
           .onClick(() => setEditState(coordinates));
       });
 
+      const linkedNote = getLinkedTaskNote(stateManager, item);
+      const laneTitle = stateManager.state?.children?.[path[0]]?.data.title;
+
       menu
         .addItem((i) => {
-          i.setIcon('lucide-file-plus-2')
-            .setTitle(t('New note from card'))
+          i.setIcon(linkedNote ? 'lucide-file-text' : 'lucide-file-plus-2')
+            .setTitle(
+              linkedNote
+                ? bi('打开任务详情文档', 'Open task detail note')
+                : bi('创建任务详情文档 (.md)', 'Create task detail note (.md)')
+            )
             .onClick(async () => {
-              const prevTitle = item.data.titleRaw.split('\n')[0].trim();
-              const sanitizedTitle = prevTitle
-                .replace(embedRegEx, '$1')
-                .replace(wikilinkRegEx, '$1')
-                .replace(mdLinkRegEx, '$1')
-                .replace(tagRegEx, '$1')
-                .replace(illegalCharsRegEx, ' ')
-                .trim()
-                .replace(condenceWhiteSpaceRE, ' ');
-
-              const newNoteFolder = stateManager.getSetting('new-note-folder');
-              const newNoteTemplatePath = stateManager.getSetting('new-note-template');
-
-              const targetFolder = newNoteFolder
-                ? (stateManager.app.vault.getAbstractFileByPath(newNoteFolder as string) as TFolder)
-                : stateManager.app.fileManager.getNewFileParent(stateManager.file.path);
-
-              const newFile = (await (stateManager.app.fileManager as any).createNewMarkdownFile(
-                targetFolder,
-                sanitizedTitle
-              )) as TFile;
-
-              const newLeaf = stateManager.app.workspace.splitActiveLeaf();
-
-              await newLeaf.openFile(newFile);
-
-              stateManager.app.workspace.setActiveLeaf(newLeaf, false, true);
-
-              await applyTemplate(stateManager, newNoteTemplatePath as string | undefined);
-
-              const newTitleRaw = item.data.titleRaw.replace(
-                prevTitle,
-                stateManager.app.fileManager.generateMarkdownLink(newFile, stateManager.file.path)
-              );
-
-              boardModifiers.updateItem(path, stateManager.updateItemContent(item, newTitleRaw));
+              await createOrOpenTaskDetailNote({
+                stateManager,
+                boardModifiers,
+                item,
+                path,
+                laneTitle,
+              });
             });
         })
         .addItem((i) => {
@@ -299,6 +290,6 @@ export function useItemMenu({
 
       menu.showAtPosition(coordinates);
     },
-    [setEditState, item, path, boardModifiers, stateManager]
+    [setEditState, openQuickEdit, item, path, boardModifiers, stateManager]
   );
 }

@@ -5,6 +5,8 @@ import { Board, DataTypes, DateColor, Item, Lane } from 'src/components/types';
 import { Path } from 'src/dnd/types';
 import { getEntityFromPath } from 'src/dnd/util/data';
 import { Op } from 'src/helpers/patch';
+import { formatDateBadgeText, parseDateRangeString } from 'src/helpers/taskMetadata';
+import { getLocaleCode } from 'src/lang/helpers';
 
 import { getSearchValue } from '../common';
 
@@ -64,6 +66,18 @@ export function preprocessTitle(stateManager: StateManager, title: string) {
   title = title.replace(
     new RegExp(`(^|\\s)${escapeRegExpStr(dateTrigger)}{([^}]+)}`, 'g'),
     (match, space, content) => {
+      const range = parseDateRangeString(content);
+      if (range.startDateStr && range.dueDateStr) {
+        const parsedDue = moment(range.dueDateStr, 'YYYY-MM-DD', true);
+        if (!parsedDue.isValid()) return match;
+        date = parsedDue;
+        if (!dateColor) dateColor = getDateColor(parsedDue);
+        const { wrapperClass, wrapperStyle } = getWrapperStyles(c('preview-date-wrapper'));
+        const label =
+          formatDateBadgeText(range.startDateStr, range.dueDateStr, undefined, getLocaleCode()) ||
+          content;
+        return `${space}<span data-date="${date.toISOString()}" class="${wrapperClass} ${c('date')}"${wrapperStyle}><span class="${c('preview-date')} ${c('item-metadata-date')}">${label}</span></span>`;
+      }
       const parsed = moment(content, dateFormat);
       if (!parsed.isValid()) return match;
       date = parsed;
@@ -97,10 +111,27 @@ export function preprocessTitle(stateManager: StateManager, title: string) {
 }
 
 export function hydrateItem(stateManager: StateManager, item: Item) {
-  const { dateStr, timeStr, fileAccessor } = item.data.metadata;
+  const { dateStr, startDateStr, dueDateStr, timeStr, fileAccessor } = item.data.metadata;
 
-  if (dateStr) {
-    item.data.metadata.date = moment(dateStr, stateManager.getSetting('date-format'));
+  if (startDateStr) {
+    const parsedStart = moment(startDateStr, 'YYYY-MM-DD', true);
+    item.data.metadata.startDate = parsedStart.isValid() ? parsedStart : null;
+  } else {
+    item.data.metadata.startDate = null;
+  }
+
+  if (dueDateStr) {
+    const parsedDue = moment(dueDateStr, 'YYYY-MM-DD', true);
+    item.data.metadata.dueDate = parsedDue.isValid() ? parsedDue : null;
+    if (parsedDue.isValid()) {
+      item.data.metadata.date = parsedDue.clone();
+    }
+  } else if (dateStr) {
+    const parsed = moment(dateStr, stateManager.getSetting('date-format'));
+    item.data.metadata.date = parsed;
+    item.data.metadata.dueDate = parsed.isValid() ? parsed.clone() : null;
+  } else {
+    item.data.metadata.dueDate = null;
   }
 
   if (timeStr) {

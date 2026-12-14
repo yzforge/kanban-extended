@@ -1,18 +1,133 @@
-# Obsidian Kanban Plugin
+# Kanban Plus
 
-**The Kanban plugin is looking for new maintainers.** Interested? [Read more here.](https://github.com/mgmeyers/obsidian-kanban/blob/main/MAINTAINERS.md)
+[中文说明 (Chinese README)](./README_zh.md)
+
+**Kanban Plus** is a lightweight, single-file Markdown project management plugin for Obsidian — combining a modern **Kanban Board**, **2D Priority Swimlanes**, **Inline-Editable Table**, and **Lite Timeline** on top of one clean, human-readable `.md` file.
+
+Built as an actively maintained derivative of [`obsidian-kanban`](https://github.com/community-archive/obsidian-kanban) (originally created by [mgmeyers](https://github.com/mgmeyers)).
 
 ---
 
-Create markdown-backed Kanban boards in [Obsidian](https://obsidian.md/)
+## Key Features
 
-- [Bugs, Issues, & Feature Requests](https://github.com/mgmeyers/obsidian-kanban/issues)
-- [Development Roadmap](https://github.com/mgmeyers/obsidian-kanban/projects/1)
+- **100% Pure Markdown & Single-File Philosophy**
+  - One project = one clean `.md` file. No hidden database index, no noisy machine IDs, and 100% backward compatible with `obsidian-kanban` files (`kanban-plugin: board`).
+  - Disable the plugin at any time and your file stays a clean, readable Markdown checklist.
+- **Four Synchronized Views on the Same File**
+  - **Board**: Modern card pills (priority, date range, semantic tags), quick-edit modal, drag-and-drop cards/columns, and automatic checkbox sync when moving tasks into or out of Done.
+  - **2D Priority Swimlanes (`Status × Priority`)**: Compact matrix with `P0` / `P1` / `P2` / `P3` / `Ungraded` rows, collapsible/hidden empty rows (auto-expanding while dragging), smooth Pointer Events 2D drag-and-drop, and optional canvas zoom (`80%–110%`).
+  - **Table View**: Inline editing for completion, status, priority, start/due dates, and tags, multi-column sorting (priority, due date, status, title), plus a top quick-add bar.
+  - **Lite Timeline**: Zero-bloat Day/Week Gantt-like timeline for dated tasks only — drag bars to shift dates, drag edges to resize start/due dates, with undated tasks tucked into a collapsible drawer so small chores are never forced onto a schedule.
+- **Progress Overview & Instant Filtering**
+  - Top toolbar displays completion progress (`Done / Total`, progress bar), due-soon (`≤ 2 days`) and overdue counters, live keyword search, priority filters, and multi-select tag filters.
+- **On-Demand Task Detail Notes (`.md`)**
+  - Keep lightweight chores as single lines; for complex tasks, click **Create detail note** to automatically create `<board-folder>/tasks/<task-name>.md`, link it losslessly back into the task (preserving `#P0`, `@{dates}`, `#tags`, and `^block-id`), and open it in a right split pane.
+- **Visual Archive Drawer**
+  - View archived tasks, restore one or all tasks to any status list, or permanently delete/clear archive entries.
+- **Automatic English & Simplified Chinese UI**
+  - Automatically follows your Obsidian language setting (Simplified Chinese for Chinese Obsidian; English for English and other locales).
 
-![Screen Shot 2021-09-16 at 12.58.22 PM.png](https://github.com/mgmeyers/obsidian-kanban/blob/main/docs/Assets/Screen%20Shot%202021-09-16%20at%2012.58.22%20PM.png)
+---
 
-![Screen Shot 2021-09-16 at 1.10.38 PM.png](https://github.com/mgmeyers/obsidian-kanban/blob/main/docs/Assets/Screen%20Shot%202021-09-16%20at%201.10.38%20PM.png)
+## Markdown Syntax
 
-## Documentation
+Kanban Plus uses clean, human-readable extensions on top of standard `obsidian-kanban` Markdown:
 
-Find the plugin documentation here: [Obsidian Kanban Plugin Documentation](https://publish.obsidian.md/kanban/)
+| Field | Syntax | Notes |
+| --- | --- | --- |
+| Status | `## Heading` | Standard Kanban column heading |
+| Completion | `- [ ]` / `- [x]` | Standard Markdown task checkbox |
+| Priority | `#P0` / `#P1` / `#P2` / `#P3` | Case-insensitive when parsing; normalized to uppercase; omit for Ungraded |
+| Due date only | `@{YYYY-MM-DD}` | 100% compatible with original `obsidian-kanban` |
+| Start & due range | `@{YYYY-MM-DD..YYYY-MM-DD}` | Optional date range for Timeline & Table views |
+| Tags | `#backend`, `#bug`, `#docs`, etc. | Rendered as semantic color pills |
+
+### Example `.md` File
+
+```markdown
+---
+kanban-plugin: board
+---
+
+## Ideas
+
+- [ ] Explore local small LLM for offline summarization #P3 #docs
+
+## Todo
+
+- [ ] Implement Markdown & PDF export #P1 @{2026-12-17..2026-12-21} #backend
+- [ ] Polish dark mode button alignment #P2 @{2026-12-20} #frontend
+- [ ] Update README quickstart
+
+## In Progress
+
+- [ ] Implement user auth & permission checks #P0 @{2026-12-13..2026-12-16} #backend
+- [ ] Fix retry deadlock on request timeout #P0 @{2026-12-12} #backend #bug
+
+## Done
+
+- [x] Initialize repository & CI setup #P0 @{2026-12-10..2026-12-12} #deploy
+
+%% kanban:settings
+```json
+{"kanban-plugin":"board","view-mode":"swimlane","hide-empty-swimlanes":true}
+```
+%%
+```
+
+---
+
+## Coexistence with Original `obsidian-kanban`
+
+> **Important:** Both **Kanban Plus** and the original **Kanban** (`obsidian-kanban`) register views for `kanban-plugin: board`. Please **disable the original Kanban plugin** before enabling Kanban Plus. All your existing board `.md` files will open directly in Kanban Plus with zero migration required.
+
+---
+
+## Installation
+
+### Option 1: Obsidian Community Plugins (Recommended)
+1. Open **Settings → Community plugins → Browse**.
+2. Search for **Kanban Plus**.
+3. Click **Install**, then **Enable**.
+
+### Option 2: BRAT (Beta Reviewer's Auto-update Tool)
+1. Install the [BRAT](https://github.com/TfTHacker/obsidian42-brat) plugin.
+2. Open BRAT settings → **Add Beta plugin**.
+3. Enter `yzforge/kanban-plus` and click **Add Plugin**.
+
+### Option 3: Manual Installation
+1. Download `main.js`, `manifest.json`, and `styles.css` from the latest [GitHub Release](https://github.com/yzforge/kanban-plus/releases).
+2. Place them into `<your-vault>/.obsidian/plugins/kanban-plus/`.
+3. Reload Obsidian and enable **Kanban Plus** under **Settings → Community plugins**.
+
+---
+
+## Development
+
+```bash
+npm install
+npm test          # Run unit tests
+npm run typecheck # Run TypeScript check
+npm run build     # Build production main.js & styles.css
+```
+
+Local vault deploy helper:
+
+```bash
+OBSIDIAN_PLUGIN_DIR="/path/to/vault/.obsidian/plugins/kanban-plus" npm run build:deploy
+```
+
+---
+
+## Attribution & License
+
+This project is licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see [LICENSE.md](./LICENSE.md) for the full text.
+
+- **Upstream Origin**: Derived from [`obsidian-kanban`](https://github.com/community-archive/obsidian-kanban) by **mgmeyers** (GPL-3.0).
+- **Major Modifications (2026, by yzforge)**:
+  - Added structured `#P0`–`#P3` priority & `@{start..due}` date-range parser/serializer with round-trip safety tests;
+  - Added unified toolbar with project progress bar, urgency badges, and priority/tag filters;
+  - Added compact 2D Priority Swimlane matrix (`SwimlaneBoard`), inline-editable Table view (`KanbanPlusTableView`), and zero-dependency interactive Lite Timeline (`TimelineView`);
+  - Added on-demand task detail `.md` note creation into sibling `tasks/` folder and visual Archive Drawer (`ArchiveModal`);
+  - Added automatic English & Simplified Chinese UI localization;
+  - Slimmed codebase & bundle size by ~47% (removed legacy read-only table, `obsidian-dataview`, `choices.js`, `rrule`, duplicate `moment`, and unused locales).

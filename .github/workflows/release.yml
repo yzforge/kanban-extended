@@ -4,6 +4,12 @@ on:
   push:
     tags:
       - '*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing release tag to build
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -11,9 +17,13 @@ permissions:
 jobs:
   build-and-release:
     runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.release_tag || github.ref_name }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -34,6 +44,7 @@ jobs:
 
       - name: Verify release artifacts
         run: |
+          node -e 'if (require("./manifest.json").version !== process.env.RELEASE_TAG) process.exit(1)'
           test -f main.js
           test -f manifest.json
           test -f styles.css
@@ -43,8 +54,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          tag="${GITHUB_REF#refs/tags/}"
-          gh release create "$tag" \
-            --title="$tag" \
+          gh release create "$RELEASE_TAG" \
+            --verify-tag \
+            --title="$RELEASE_TAG" \
             --generate-notes \
             main.js manifest.json styles.css

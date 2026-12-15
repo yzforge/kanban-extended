@@ -445,7 +445,7 @@ export const TimelineView = memo(function TimelineView({
                       {/* Sticky Left Task Label */}
                       <div
                         className="kp-tl-row-sidebar"
-                        // eslint-disable-next-line react/no-unknown-property
+                        // eslint-disable-next-line react/no-unknown-property -- Preact uses native onDblClick event prop
                         onDblClick={() =>
                           openTaskModal?.({
                             mode: 'edit',
@@ -517,7 +517,7 @@ export const TimelineView = memo(function TimelineView({
                             }}
                             title={`${entry.displayTitle} (${badgeLabel})`}
                             onPointerDown={(e: any) => startBarDrag(entry, 'move', e)}
-                            // eslint-disable-next-line react/no-unknown-property
+                            // eslint-disable-next-line react/no-unknown-property -- Preact uses native onDblClick event prop
                             onDblClick={() =>
                               openTaskModal?.({
                                 mode: 'edit',
@@ -557,7 +557,7 @@ export const TimelineView = memo(function TimelineView({
                             }}
                             title={`${entry.displayTitle} (${badgeLabel})`}
                             onPointerDown={(e: any) => startBarDrag(entry, 'move', e)}
-                            // eslint-disable-next-line react/no-unknown-property
+                            // eslint-disable-next-line react/no-unknown-property -- Preact uses native onDblClick event prop
                             onDblClick={() =>
                               openTaskModal?.({
                                 mode: 'edit',

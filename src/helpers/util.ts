@@ -6,6 +6,14 @@ const { compare } = new Intl.Collator(undefined, {
 
 export const defaultSort = compare;
 
+export function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return Boolean(
+    v &&
+      typeof v === 'object' &&
+      (Object.getPrototypeOf(v) === null || Object.getPrototypeOf(v) === Object.prototype)
+  );
+}
+
 export class PromiseCapability<T = void> {
   promise: Promise<T>;
 

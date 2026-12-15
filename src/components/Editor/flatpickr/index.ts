@@ -1,11 +1,13 @@
+import { Platform } from 'obsidian';
+
 import English from './l10n/default';
 import { FPDate, FPHTMLCollection, FPHTMLElement, FPNodeList } from './types/globals';
 
-/* eslint-disable @typescript-eslint/no-non-null-assertion */
+/* eslint-disable @typescript-eslint/no-non-null-assertion -- Vendored flatpickr module uses non-null assertions */
 
-/* eslint-disable no-empty */
+/* eslint-disable no-empty -- Vendored flatpickr module includes intentional empty catch blocks */
 
-/* eslint-disable @typescript-eslint/ban-types */
+/* eslint-disable @typescript-eslint/ban-types -- Vendored flatpickr module uses legacy function signatures */
 import { DayElement, FlatpickrFn, Instance } from './types/instance';
 import { CustomLocale, Locale, key as LocaleKey } from './types/locale';
 import {
@@ -111,7 +113,7 @@ function FlatpickrInstance(element: HTMLElement, instanceConfig?: Options): Inst
 
     setCalendarWidth();
 
-    const isSafari = /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
+    const isSafari = Platform.isSafari;
 
     /* TODO: investigate this further
 
@@ -135,8 +137,7 @@ function FlatpickrInstance(element: HTMLElement, instanceConfig?: Options): Inst
     );
   }
 
-  // eslint-disable-next-line @typescript-eslint/ban-types
-  function bindToInstance<F extends Function>(fn: F): F {
+  function bindToInstance<F extends (...args: any[]) => any>(fn: F): F {
     return fn.bind(self);
   }
 
@@ -148,8 +149,10 @@ function FlatpickrInstance(element: HTMLElement, instanceConfig?: Options): Inst
     } else if (config.noCalendar !== true) {
       win.requestAnimationFrame(function () {
         if (self.calendarContainer !== undefined) {
-          self.calendarContainer.style.visibility = 'hidden';
-          self.calendarContainer.style.display = 'block';
+          self.calendarContainer.setCssStyles({
+            visibility: 'hidden',
+            display: 'block',
+          });
         }
         if (self.daysContainer !== undefined) {
           const daysWidth = (self.days.offsetWidth + 1) * config.showMonths;
@@ -391,7 +394,7 @@ function FlatpickrInstance(element: HTMLElement, instanceConfig?: Options): Inst
     const debouncedResize = debounce(onResize, 50, win);
     self._debouncedChange = debounce(triggerChange, DEBOUNCED_CHANGE_MS, win);
 
-    if (self.daysContainer && !/iPhone|iPad|iPod/i.test(navigator.userAgent))
+    if (self.daysContainer && !Platform.isIosApp)
       bind(self.daysContainer, 'mouseover', (e: MouseEvent) => {
         if (self.config.mode === 'range') onMouseOver(getEventTarget(e) as DayElement);
       });
@@ -655,9 +658,8 @@ function FlatpickrInstance(element: HTMLElement, instanceConfig?: Options): Inst
       className !== 'prevMonthDay' &&
       i % 7 === 6
     ) {
-      self.weekNumbers.insertAdjacentHTML(
-        'beforeend',
-        "<span class='flatpickr-day'>" + self.config.getWeek(date) + '</span>'
+      self.weekNumbers.appendChild(
+        createElement(win.document, 'span', 'flatpickr-day', String(self.config.getWeek(date)))
       );
     }
 
@@ -853,7 +855,7 @@ function FlatpickrInstance(element: HTMLElement, instanceConfig?: Options): Inst
 
     self.monthsDropdownContainer.tabIndex = -1;
 
-    self.monthsDropdownContainer.innerHTML = '';
+    self.monthsDropdownContainer.textContent = '';
 
     for (let i = 0; i < 12; i++) {
       if (!shouldBuildMonth(i)) continue;
@@ -968,15 +970,33 @@ function FlatpickrInstance(element: HTMLElement, instanceConfig?: Options): Inst
     self.yearElements = [];
     self.monthElements = [];
 
+    const createArrowSvg = (pathD: string) => {
+      const svg = win.document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('version', '1.1');
+      svg.setAttribute('viewBox', '0 0 17 17');
+      const path = win.document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', pathD);
+      svg.appendChild(path);
+      return svg;
+    };
+
     self.prevMonthNav = createElement<HTMLSpanElement>(
       win.document,
       'span',
       'flatpickr-prev-month'
     );
-    self.prevMonthNav.innerHTML = self.config.prevArrow;
+    self.prevMonthNav.appendChild(
+      createArrowSvg(
+        'M5.207 8.471l7.146 7.147-0.707 0.707-7.853-7.854 7.854-7.853 0.707 0.707-7.147 7.146z'
+      )
+    );
 
     self.nextMonthNav = createElement(win.document, 'span', 'flatpickr-next-month');
-    self.nextMonthNav.innerHTML = self.config.nextArrow;
+    self.nextMonthNav.appendChild(
+      createArrowSvg(
+        'M13.207 8.472l-7.854 7.854-0.707-0.707 7.146-7.146-7.146-7.148 0.707-0.707 7.854 7.854z'
+      )
+    );
 
     buildMonths();
 
@@ -1142,11 +1162,11 @@ function FlatpickrInstance(element: HTMLElement, instanceConfig?: Options): Inst
     }
 
     for (let i = self.config.showMonths; i--; ) {
-      self.weekdayContainer.children[i].innerHTML = `
-      <span class='flatpickr-weekday'>
-        ${weekdays.join("</span><span class='flatpickr-weekday'>")}
-      </span>
-      `;
+      const weekdayRow = self.weekdayContainer.children[i];
+      weekdayRow.textContent = '';
+      weekdays.forEach((day) => {
+        weekdayRow.appendChild(createElement(win.document, 'span', 'flatpickr-weekday', day));
+      });
     }
   }
 
@@ -1901,7 +1921,7 @@ function FlatpickrInstance(element: HTMLElement, instanceConfig?: Options): Inst
       !self.config.disable.length &&
       !self.config.enable &&
       !self.config.weekNumbers &&
-      /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+      Platform.isMobile;
 
     for (let i = 0; i < self.config.plugins.length; i++) {
       const pluginConf = self.config.plugins[i](self) || ({} as Options);
@@ -2028,11 +2048,15 @@ function FlatpickrInstance(element: HTMLElement, instanceConfig?: Options): Inst
     self.calendarContainer.style.top = `${top}px`;
 
     if (!rightMost) {
-      self.calendarContainer.style.left = `${left}px`;
-      self.calendarContainer.style.right = 'auto';
+      self.calendarContainer.setCssStyles({
+        left: `${left}px`,
+        right: 'auto',
+      });
     } else if (!centerMost) {
-      self.calendarContainer.style.left = 'auto';
-      self.calendarContainer.style.right = `${right}px`;
+      self.calendarContainer.setCssStyles({
+        left: 'auto',
+        right: `${right}px`,
+      });
     } else {
       const doc = getDocumentStyleSheet() as CSSStyleSheet;
       // some testing environments don't have css support
@@ -2046,8 +2070,10 @@ function FlatpickrInstance(element: HTMLElement, instanceConfig?: Options): Inst
       toggleClass(self.calendarContainer, 'rightMost', false);
       toggleClass(self.calendarContainer, 'centerMost', true);
       doc.insertRule(`${centerBefore},${centerAfter}${centerStyle}`, centerIndex);
-      self.calendarContainer.style.left = `${centerLeft}px`;
-      self.calendarContainer.style.right = 'auto';
+      self.calendarContainer.setCssStyles({
+        left: `${centerLeft}px`,
+        right: 'auto',
+      });
     }
   }
 
@@ -2083,16 +2109,7 @@ function FlatpickrInstance(element: HTMLElement, instanceConfig?: Options): Inst
 
   function focusAndClose() {
     self._input.focus();
-
-    if (
-      win.navigator.userAgent.indexOf('MSIE') !== -1 ||
-      (navigator as any).msMaxTouchPoints !== undefined
-    ) {
-      // hack - bugs in the way IE handles focus keeps the calendar open
-      win.setTimeout(self.close, 0);
-    } else {
-      self.close();
-    }
+    self.close();
   }
 
   function selectDate(e: MouseEvent | KeyboardEvent) {
@@ -2718,3 +2735,5 @@ if (typeof window !== 'undefined') {
 }
 
 export default flatpickr;
+
+/* eslint-enable @typescript-eslint/no-non-null-assertion, no-empty, @typescript-eslint/ban-types -- End vendored flatpickr module */

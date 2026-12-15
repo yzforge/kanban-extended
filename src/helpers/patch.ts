@@ -1,4 +1,4 @@
-import { isPlainObject } from 'is-plain-object';
+import { isPlainObject } from './util';
 import { moment } from 'obsidian';
 
 import { getDataviewAPI } from './dataview';

@@ -1,4 +1,3 @@
-import boxIntersect from 'box-intersect';
 import EventEmitter from 'eventemitter3';
 import { RefObject, useCallback, useContext, useRef } from 'preact/compat';
 import { StateManager } from 'src/StateManager';
@@ -31,6 +30,22 @@ export interface ScrollEventData extends DragEventData {
   scrollEntityId: string;
   scrollEntitySide: Side;
   scrollStrength: number;
+}
+
+function findIntersectingEntities(
+  dragHitbox: Hitbox,
+  hitboxes: Hitbox[],
+  entities: Entity[]
+): Entity[] {
+  const [ax0, ay0, ax1, ay1] = dragHitbox;
+  const hits: Entity[] = [];
+  for (let i = 0; i < hitboxes.length; i++) {
+    const [bx0, by0, bx1, by1] = hitboxes[i];
+    if (ax0 <= bx1 && ax1 >= bx0 && ay0 <= by1 && ay1 >= by0) {
+      hits.push(entities[i]);
+    }
+  }
+  return hits;
 }
 
 export class DragManager {
@@ -126,8 +141,7 @@ export class DragManager {
     this.calculateDragIntersect();
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  dragEnd(e: PointerEvent) {
+  dragEnd() {
     this.emitter.emit('dragEnd', this.getDragEventData());
     this.dragEntityMargin = undefined;
     this.dragEntity = undefined;
@@ -223,9 +237,7 @@ export class DragManager {
     hitboxes: Hitbox[],
     hitboxEntities: Entity[]
   ) {
-    const scrollHits: Entity[] = boxIntersect([dragHitbox], hitboxes).map(
-      (match) => hitboxEntities[match[1]]
-    );
+    const scrollHits: Entity[] = findIntersectingEntities(dragHitbox, hitboxes, hitboxEntities);
 
     const scrollIntersection = getScrollIntersection(scrollHits, dragHitbox, dragEntity);
 
@@ -309,9 +321,7 @@ export class DragManager {
     hitboxes: Hitbox[],
     hitboxEntities: Entity[]
   ) {
-    const hits: Entity[] = boxIntersect([dragHitbox], hitboxes).map(
-      (match) => hitboxEntities[match[1]]
-    );
+    const hits: Entity[] = findIntersectingEntities(dragHitbox, hitboxes, hitboxEntities);
 
     const primaryIntersection = getBestIntersect(hits, dragHitbox, dragEntity);
 
@@ -444,7 +454,7 @@ export function useDragHandle(
         win.clearTimeout(longPressTimeout);
         isDragging = false;
 
-        dndManager.dragManager.dragEnd(e);
+        dndManager.dragManager.dragEnd();
 
         win.removeEventListener('pointermove', onMove);
         win.removeEventListener('pointerup', onEnd);

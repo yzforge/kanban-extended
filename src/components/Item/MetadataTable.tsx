@@ -1,5 +1,5 @@
 import classcat from 'classcat';
-import { isPlainObject } from 'is-plain-object';
+import { isPlainObject } from 'src/helpers/util';
 import { TFile, moment } from 'obsidian';
 import { getDataviewAPI } from 'src/helpers/dataview';
 import { ComponentChild } from 'preact';

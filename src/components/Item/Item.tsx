@@ -151,7 +151,7 @@ const ItemInner = memo(function ItemInner({
 
   return (
     <div
-      // eslint-disable-next-line react/no-unknown-property
+      // eslint-disable-next-line react/no-unknown-property -- Preact uses native onDblClick event prop
       onDblClick={onDoubleClick}
       onContextMenu={onContextMenu}
       className={c('item-content-wrapper')}

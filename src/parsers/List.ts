@@ -1,4 +1,4 @@
-import { isPlainObject } from 'is-plain-object';
+import { isPlainObject } from 'src/helpers/util';
 import { TFile } from 'obsidian';
 import { StateManager } from 'src/StateManager';
 import { Board, Item } from 'src/components/types';

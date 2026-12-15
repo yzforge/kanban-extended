@@ -149,7 +149,7 @@ export const LaneHeader = memo(function LaneHeader({
   return (
     <>
       <div
-        // eslint-disable-next-line react/no-unknown-property
+        // eslint-disable-next-line react/no-unknown-property -- Preact uses native onDblClick event prop
         onDblClick={onDoubleClick}
         className={c('lane-header-wrapper')}
       >

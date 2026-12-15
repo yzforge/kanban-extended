@@ -345,7 +345,7 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
 
                     <td
                       className="kp-col-title"
-                      // eslint-disable-next-line react/no-unknown-property
+                      // eslint-disable-next-line react/no-unknown-property -- Preact uses native onDblClick event prop
                       onDblClick={() =>
                         openTaskModal?.({
                           mode: 'edit',

@@ -3,7 +3,7 @@ import classcat from 'classcat';
 import update from 'immutability-helper';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/compat';
 import { KanbanView } from 'src/KanbanView';
-import { KanbanPlusViewMode, TimelineScale } from 'src/Settings';
+import { KanbanExtendedViewMode, TimelineScale } from 'src/Settings';
 import { StateManager } from 'src/StateManager';
 import { useIsAnythingDragging } from 'src/dnd/components/DragOverlay';
 import { ScrollContainer } from 'src/dnd/components/ScrollContainer';
@@ -20,7 +20,7 @@ import { TaskEditModal } from './Item/TaskEditModal';
 import { Lanes } from './Lane/Lane';
 import { LaneForm } from './Lane/LaneForm';
 import { SwimlaneBoard } from './Swimlane/SwimlaneBoard';
-import { KanbanPlusTableView } from './Table/KanbanPlusTableView';
+import { KanbanExtendedTableView } from './Table/KanbanExtendedTableView';
 import { TimelineView } from './Timeline/TimelineView';
 import { BoardToolbar } from './Toolbar/BoardToolbar';
 import { KanbanContext, PriorityFilterValue, SearchContext, TaskModalRequest } from './context';
@@ -77,7 +77,7 @@ export const Kanban = ({ view, stateManager }: KanbanProps) => {
   const savedViewMode = stateManager.useSetting('view-mode') || 'board';
   const hideEmptySwimlanes = stateManager.useSetting('hide-empty-swimlanes') ?? true;
   const timelineScale: TimelineScale = stateManager.useSetting('timeline-scale') || 'day';
-  const activeViewMode: KanbanPlusViewMode =
+  const activeViewMode: KanbanExtendedViewMode =
     savedViewMode === 'swimlane' ||
     savedViewMode === 'table' ||
     savedViewMode === 'timeline'
@@ -239,7 +239,7 @@ export const Kanban = ({ view, stateManager }: KanbanProps) => {
   }, []);
 
   const handleViewModeChange = useCallback(
-    (mode: KanbanPlusViewMode) => {
+    (mode: KanbanExtendedViewMode) => {
       stateManager.updateBoardSetting('view-mode', mode);
     },
     [stateManager]
@@ -355,7 +355,7 @@ export const Kanban = ({ view, stateManager }: KanbanProps) => {
                 hideEmptySwimlanes={hideEmptySwimlanes}
               />
             ) : activeViewMode === 'table' ? (
-              <KanbanPlusTableView
+              <KanbanExtendedTableView
                 boardData={boardData}
                 stateManager={stateManager}
                 onCreateTask={handleCreateTask}

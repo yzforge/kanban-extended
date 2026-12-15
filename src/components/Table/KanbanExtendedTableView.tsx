@@ -30,7 +30,7 @@ import { KanbanContext, SearchContext } from '../context';
 import { c, collectBoardTagCounts } from '../helpers';
 import { Board, Item } from '../types';
 
-export interface KanbanPlusTableViewProps {
+export interface KanbanExtendedTableViewProps {
   boardData: Board;
   stateManager: StateManager;
   onCreateTask: (laneIndex: number, rawTitle: string, completed: boolean) => void;
@@ -42,11 +42,11 @@ interface TableRowEntry extends SortableTaskRow {
   shouldMarkItemsComplete: boolean;
 }
 
-export const KanbanPlusTableView = memo(function KanbanPlusTableView({
+export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
   boardData,
   stateManager,
   onCreateTask,
-}: KanbanPlusTableViewProps) {
+}: KanbanExtendedTableViewProps) {
   const { boardModifiers, openTaskModal } = useContext(KanbanContext);
   const search = useContext(SearchContext);
 

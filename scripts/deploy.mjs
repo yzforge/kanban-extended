@@ -8,7 +8,7 @@ if (!targetDir) {
   console.error(
     'Missing OBSIDIAN_PLUGIN_DIR environment variable.\n' +
       'Example:\n' +
-      '  OBSIDIAN_PLUGIN_DIR="/path/to/vault/.obsidian/plugins/kanban-plus" npm run deploy'
+      '  OBSIDIAN_PLUGIN_DIR="/path/to/vault/.obsidian/plugins/kanban-extended" npm run deploy'
   );
   process.exit(1);
 }

@@ -49,13 +49,13 @@ import { cleanUpTagSortSettings, renderTagSortSettings } from './settings/TagSor
 const numberRegEx = /^\d+(?:\.\d+)?$/;
 
 export type KanbanFormat = 'basic' | 'board' | 'table' | 'list';
-export type KanbanPlusViewMode = 'board' | 'swimlane' | 'table' | 'timeline';
+export type KanbanExtendedViewMode = 'board' | 'swimlane' | 'table' | 'timeline';
 export type TimelineScale = 'day' | 'week';
 export type TaskNoteOpenMode = 'split' | 'tab';
 
 export interface KanbanSettings {
   [frontmatterKey]?: KanbanFormat;
-  'view-mode'?: KanbanPlusViewMode;
+  'view-mode'?: KanbanExtendedViewMode;
   'hide-empty-swimlanes'?: boolean;
   'timeline-scale'?: TimelineScale;
   'preset-tags'?: string[];
@@ -225,7 +225,7 @@ export class SettingsManager {
 
     const defaultPresetTags = getDefaultPresetTags(getLocaleCode());
 
-    contentEl.createEl('h4', { text: bi('Kanban Plus 视图偏好', 'Kanban Plus Preferences') });
+    contentEl.createEl('h4', { text: bi('Kanban Extended 视图偏好', 'Kanban Extended Preferences') });
 
     new Setting(contentEl)
       .setName(bi('默认视图模式', 'Default view mode'))
@@ -251,7 +251,7 @@ export class SettingsManager {
 
             dropdown.onChange((newValue) => {
               this.applySettingsUpdate({
-                'view-mode': { $set: newValue as KanbanPlusViewMode },
+                'view-mode': { $set: newValue as KanbanExtendedViewMode },
               });
             });
           })

@@ -129,7 +129,7 @@ const lang: Lang = {
   'This will be used to separate the archived date/time from the title':
     '用于分隔归档日期时间与卡片标题的字符。',
   'Archive date/time format': '归档日期时间格式',
-  'Kanban Plugin': 'Kanban Plus 插件设置',
+  'Kanban Plugin': 'Kanban Extended 设置',
   'Tag click action': '点击标签时的行为',
   'Search Kanban Board': '在当前看板内筛选',
   'Search Obsidian Vault': '打开 Obsidian 全局搜索',

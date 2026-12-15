@@ -1,6 +1,6 @@
 <div align="center">
 
-# Kanban Plus
+# Kanban Extended
 
 **Single-file Markdown project management for Obsidian — Board, 2D Priority Swimlanes, Inline Table, and Lite Timeline on one clean `.md` file.**
 
@@ -16,12 +16,12 @@
 
 ---
 
-**Kanban Plus** is a lightweight, single-file Markdown project management plugin for Obsidian — combining a modern **Kanban Board**, **2D Priority Swimlanes**, **Inline-Editable Table**, and **Lite Timeline** on top of one clean, human-readable `.md` file.
+**Kanban Extended** is a lightweight, single-file Markdown project management plugin for Obsidian — combining a modern **Kanban Board**, **2D Priority Swimlanes**, **Inline-Editable Table**, and **Lite Timeline** on top of one clean, human-readable `.md` file.
 
 Built as an actively maintained derivative of [`obsidian-kanban`](https://github.com/community-archive/obsidian-kanban) (originally created by [mgmeyers](https://github.com/mgmeyers)).
 
 > [!IMPORTANT]
-> Both **Kanban Plus** and the original **Kanban** (`obsidian-kanban`) register views for `kanban-plugin: board`. Please **disable the original Kanban plugin** before enabling Kanban Plus. All your existing board `.md` files will open directly in Kanban Plus with zero migration required.
+> Both **Kanban Extended** and the original **Kanban** (`obsidian-kanban`) register views for `kanban-plugin: board`. Please **disable the original Kanban plugin** before enabling Kanban Extended. All your existing board `.md` files will open directly in Kanban Extended with zero migration required.
 
 ---
 
@@ -48,7 +48,7 @@ Built as an actively maintained derivative of [`obsidian-kanban`](https://github
 
 ## Markdown Syntax
 
-Kanban Plus uses clean, human-readable extensions on top of standard `obsidian-kanban` Markdown:
+Kanban Extended uses clean, human-readable extensions on top of standard `obsidian-kanban` Markdown:
 
 | Field | Syntax | Notes |
 | --- | --- | --- |
@@ -96,9 +96,11 @@ kanban-plugin: board
 
 ## Installation
 
+> **Upgrading from this repository’s 1.0.0 release?** Disable the old plugin before installing Kanban Extended under its new ID. To carry over global settings, copy `data.json` from the old plugin folder to the new folder before enabling it. Your board files use the same Markdown format.
+
 ### Option 1: Obsidian Community Plugins (Recommended)
 1. Open **Settings → Community plugins → Browse**.
-2. Search for **Kanban Plus**.
+2. Search for **Kanban Extended**.
 3. Click **Install**, then **Enable**.
 
 ### Option 2: BRAT (Beta Reviewer's Auto-update Tool)
@@ -108,8 +110,8 @@ kanban-plugin: board
 
 ### Option 3: Manual Installation
 1. Download `main.js`, `manifest.json`, and `styles.css` from the latest [GitHub Release](https://github.com/yzforge/kanban-plus/releases).
-2. Place them into `<your-vault>/.obsidian/plugins/kanban-plus/`.
-3. Reload Obsidian and enable **Kanban Plus** under **Settings → Community plugins**.
+2. Place them into `<your-vault>/.obsidian/plugins/kanban-extended/`.
+3. Reload Obsidian and enable **Kanban Extended** under **Settings → Community plugins**.
 
 ---
 
@@ -125,7 +127,7 @@ npm run build     # Build production main.js & styles.css
 Local vault deploy helper:
 
 ```bash
-OBSIDIAN_PLUGIN_DIR="/path/to/vault/.obsidian/plugins/kanban-plus" npm run build:deploy
+OBSIDIAN_PLUGIN_DIR="/path/to/vault/.obsidian/plugins/kanban-extended" npm run build:deploy
 ```
 
 ---
@@ -138,7 +140,7 @@ This project is licensed under the **GNU General Public License v3.0 (GPL-3.0)**
 - **Major Modifications (2026, by yzforge)**:
   - Added structured `#P0`–`#P3` priority & `@{start..due}` date-range parser/serializer with round-trip safety tests;
   - Added unified toolbar with project progress bar, urgency badges, and priority/tag filters;
-  - Added compact 2D Priority Swimlane matrix (`SwimlaneBoard`), inline-editable Table view (`KanbanPlusTableView`), and zero-dependency interactive Lite Timeline (`TimelineView`);
+  - Added compact 2D Priority Swimlane matrix (`SwimlaneBoard`), inline-editable Table view (`KanbanExtendedTableView`), and zero-dependency interactive Lite Timeline (`TimelineView`);
   - Added on-demand task detail `.md` note creation into sibling `tasks/` folder and visual Archive Drawer (`ArchiveModal`);
   - Added automatic English & Simplified Chinese UI localization;
   - Slimmed codebase & bundle size by ~47% (removed legacy read-only table, `obsidian-dataview`, `choices.js`, `rrule`, duplicate `moment`, and unused locales).

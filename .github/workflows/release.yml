@@ -1,4 +1,4 @@
-name: Release Kanban Plus
+name: Release Kanban Extended
 
 on:
   push:

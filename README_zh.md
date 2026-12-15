@@ -1,6 +1,6 @@
 <div align="center">
 
-# Kanban Plus
+# Kanban Extended
 
 **面向个人开发者的单文件 Obsidian 项目管理插件 —— 一份纯 Markdown 文件，实时联动看板、二维优先级泳道、可编辑表格与轻量时间轴。**
 
@@ -16,12 +16,12 @@
 
 ---
 
-**Kanban Plus** 是一款面向个人开发者的单文件轻量 Obsidian 项目管理插件——基于同一份干净可读的纯 Markdown 文件，同时派生 **现代看板 + 二维优先级泳道 + 可编辑表格 + 轻量时间轴** 四种视图。
+**Kanban Extended** 是一款面向个人开发者的单文件轻量 Obsidian 项目管理插件——基于同一份干净可读的纯 Markdown 文件，同时派生 **现代看板 + 二维优先级泳道 + 可编辑表格 + 轻量时间轴** 四种视图。
 
 本项目基于 [mgmeyers](https://github.com/mgmeyers) 原创的开源插件 [`obsidian-kanban`](https://github.com/community-archive/obsidian-kanban)（GPL-3.0）进行二次开发与深度精简。
 
 > [!IMPORTANT]
-> 本插件与原版 **Kanban**（`obsidian-kanban`）都会接管 `kanban-plugin: board` 视图。启用 **Kanban Plus** 前请先**停用原版 Kanban 插件**；你已有的所有看板 `.md` 文件无需迁移即可直接打开。
+> 本插件与原版 **Kanban**（`obsidian-kanban`）都会接管 `kanban-plugin: board` 视图。启用 **Kanban Extended** 前请先**停用原版 Kanban 插件**；你已有的所有看板 `.md` 文件无需迁移即可直接打开。
 
 ---
 
@@ -94,9 +94,11 @@ kanban-plugin: board
 
 ## 安装方式
 
+> **从本仓库的 1.0.0 升级？** 先停用旧插件，再按新 ID 安装 Kanban Extended。如需沿用全局设置，启用前将旧插件目录中的 `data.json` 复制到新目录。看板笔记沿用原有 Markdown 格式。
+
 ### 方式一：Obsidian 官方社区插件市场（上架后推荐）
 1. 打开 **设置 → 第三方插件 → 浏览**。
-2. 搜索 **Kanban Plus** 并安装启用。
+2. 搜索 **Kanban Extended** 并安装启用。
 
 ### 方式二：通过 BRAT 安装（推荐抢先体验）
 1. 安装 [BRAT](https://github.com/TfTHacker/obsidian42-brat) 插件。
@@ -104,8 +106,8 @@ kanban-plugin: board
 
 ### 方式三：手动安装
 1. 前往 [GitHub Releases](https://github.com/yzforge/kanban-plus/releases) 下载最新版的 `main.js`、`manifest.json`、`styles.css`。
-2. 放入 `<你的仓库>/.obsidian/plugins/kanban-plus/` 目录。
-3. 重载 Obsidian 并在插件列表中启用 **Kanban Plus**。
+2. 放入 `<你的仓库>/.obsidian/plugins/kanban-extended/` 目录。
+3. 重载 Obsidian 并在插件列表中启用 **Kanban Extended**。
 
 ---
 
@@ -121,7 +123,7 @@ npm run build     # 构建生产产物 main.js 与 styles.css
 一键部署到本地 Obsidian 仓库：
 
 ```bash
-OBSIDIAN_PLUGIN_DIR="/path/to/vault/.obsidian/plugins/kanban-plus" npm run build:deploy
+OBSIDIAN_PLUGIN_DIR="/path/to/vault/.obsidian/plugins/kanban-extended" npm run build:deploy
 ```
 
 ---

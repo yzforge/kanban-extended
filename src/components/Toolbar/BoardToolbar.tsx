@@ -1,6 +1,6 @@
 import classcat from 'classcat';
 import { RefObject, memo, useMemo } from 'preact/compat';
-import { KanbanPlusViewMode } from 'src/Settings';
+import { KanbanExtendedViewMode } from 'src/Settings';
 import {
   PRIORITY_LEVELS,
   PriorityLevel,
@@ -16,8 +16,8 @@ import { Board } from '../types';
 
 export interface BoardToolbarProps {
   boardData: Board;
-  viewMode: KanbanPlusViewMode;
-  onViewModeChange: (mode: KanbanPlusViewMode) => void;
+  viewMode: KanbanExtendedViewMode;
+  onViewModeChange: (mode: KanbanExtendedViewMode) => void;
   searchQuery: string;
   onSearchQueryChange: (val: string) => void;
   searchInputRef: RefObject<HTMLInputElement>;
@@ -36,7 +36,7 @@ export interface BoardToolbarProps {
 }
 
 const VIEW_TABS: Array<{
-  id: KanbanPlusViewMode;
+  id: KanbanExtendedViewMode;
   labelZh: string;
   labelEn: string;
   icon: string;

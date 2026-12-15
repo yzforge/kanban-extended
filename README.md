@@ -4,7 +4,7 @@
 
 **Single-file Markdown project management for Obsidian — Board, 2D Priority Swimlanes, Inline Table, and Lite Timeline on one clean `.md` file.**
 
-[![Release](https://img.shields.io/github/v/release/yzforge/kanban-plus?style=flat-square&color=6366f1)](https://github.com/yzforge/kanban-plus/releases)
+[![Release](https://img.shields.io/github/v/release/yzforge/kanban-extended?style=flat-square&color=6366f1)](https://github.com/yzforge/kanban-extended/releases)
 [![Obsidian](https://img.shields.io/badge/Obsidian-1.5%2B-7c3aed?style=flat-square)](https://obsidian.md)
 [![License: GPL v3](https://img.shields.io/badge/License-GPL--3.0-10b981?style=flat-square)](./LICENSE.md)
 
@@ -106,10 +106,10 @@ kanban-plugin: board
 ### Option 2: BRAT (Beta Reviewer's Auto-update Tool)
 1. Install the [BRAT](https://github.com/TfTHacker/obsidian42-brat) plugin.
 2. Open BRAT settings → **Add Beta plugin**.
-3. Enter `yzforge/kanban-plus` and click **Add Plugin**.
+3. Enter `yzforge/kanban-extended` and click **Add Plugin**.
 
 ### Option 3: Manual Installation
-1. Download `main.js`, `manifest.json`, and `styles.css` from the latest [GitHub Release](https://github.com/yzforge/kanban-plus/releases).
+1. Download `main.js`, `manifest.json`, and `styles.css` from the latest [GitHub Release](https://github.com/yzforge/kanban-extended/releases).
 2. Place them into `<your-vault>/.obsidian/plugins/kanban-extended/`.
 3. Reload Obsidian and enable **Kanban Extended** under **Settings → Community plugins**.
 

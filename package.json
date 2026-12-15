@@ -29,11 +29,11 @@
   "license": "GPL-3.0",
   "repository": {
     "type": "git",
-    "url": "https://github.com/yzforge/kanban-plus.git"
+    "url": "https://github.com/yzforge/kanban-extended.git"
   },
-  "homepage": "https://github.com/yzforge/kanban-plus#readme",
+  "homepage": "https://github.com/yzforge/kanban-extended#readme",
   "bugs": {
-    "url": "https://github.com/yzforge/kanban-plus/issues"
+    "url": "https://github.com/yzforge/kanban-extended/issues"
   },
   "devDependencies": {
     "@codemirror/commands": "^6.0.0",

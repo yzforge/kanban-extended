@@ -4,7 +4,7 @@
 
 **面向个人开发者的单文件 Obsidian 项目管理插件 —— 一份纯 Markdown 文件，实时联动看板、二维优先级泳道、可编辑表格与轻量时间轴。**
 
-[![Release](https://img.shields.io/github/v/release/yzforge/kanban-plus?style=flat-square&color=6366f1)](https://github.com/yzforge/kanban-plus/releases)
+[![Release](https://img.shields.io/github/v/release/yzforge/kanban-extended?style=flat-square&color=6366f1)](https://github.com/yzforge/kanban-extended/releases)
 [![Obsidian](https://img.shields.io/badge/Obsidian-1.5%2B-7c3aed?style=flat-square)](https://obsidian.md)
 [![License: GPL v3](https://img.shields.io/badge/License-GPL--3.0-10b981?style=flat-square)](./LICENSE.md)
 
@@ -102,10 +102,10 @@ kanban-plugin: board
 
 ### 方式二：通过 BRAT 安装（推荐抢先体验）
 1. 安装 [BRAT](https://github.com/TfTHacker/obsidian42-brat) 插件。
-2. 在 BRAT 设置中点击 **Add Beta plugin**，输入 `yzforge/kanban-plus` 即可自动拉取更新。
+2. 在 BRAT 设置中点击 **Add Beta plugin**，输入 `yzforge/kanban-extended` 即可自动拉取更新。
 
 ### 方式三：手动安装
-1. 前往 [GitHub Releases](https://github.com/yzforge/kanban-plus/releases) 下载最新版的 `main.js`、`manifest.json`、`styles.css`。
+1. 前往 [GitHub Releases](https://github.com/yzforge/kanban-extended/releases) 下载最新版的 `main.js`、`manifest.json`、`styles.css`。
 2. 放入 `<你的仓库>/.obsidian/plugins/kanban-extended/` 目录。
 3. 重载 Obsidian 并在插件列表中启用 **Kanban Extended**。
 

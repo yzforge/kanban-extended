@@ -1,12 +1,36 @@
+import * as obsidian from 'obsidian';
+
 import en, { Lang } from './locale/en';
 import zhCN from './locale/zh-cn';
 
 export type LocaleCode = 'zh' | 'en';
 
+function detectObsidianLanguage(): string {
+  const getLanguageFn = (obsidian as unknown as { getLanguage?: () => string }).getLanguage;
+  if (typeof getLanguageFn === 'function') {
+    const lang = getLanguageFn();
+    if (lang) return lang;
+  }
+
+  if (typeof window !== 'undefined') {
+    const stored = window.localStorage?.getItem('language');
+    if (stored) return stored;
+  }
+
+  if (typeof obsidian.moment?.locale === 'function') {
+    const momentLocale = obsidian.moment.locale();
+    if (momentLocale) return momentLocale;
+  }
+
+  if (typeof document !== 'undefined' && document.documentElement?.lang) {
+    return document.documentElement.lang;
+  }
+
+  return 'en';
+}
+
 export function isChineseLocale(): boolean {
-  const raw =
-    typeof window !== 'undefined' ? window.localStorage?.getItem('language') || '' : '';
-  const normalized = raw.trim().toLowerCase();
+  const normalized = detectObsidianLanguage().trim().toLowerCase();
   return normalized === 'zh' || normalized.startsWith('zh-');
 }
 

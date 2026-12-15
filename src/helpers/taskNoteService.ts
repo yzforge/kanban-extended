@@ -40,8 +40,14 @@ async function ensureFolderPath(stateManager: StateManager, folderPath: string):
   return created instanceof TFolder ? created : null;
 }
 
+function isLiveVaultFile(stateManager: StateManager, file: TFile | null | undefined): file is TFile {
+  if (!(file instanceof TFile)) return false;
+  const live = stateManager.app.vault.getAbstractFileByPath(file.path);
+  return live instanceof TFile;
+}
+
 function resolveExistingLinkedFile(stateManager: StateManager, item: Item): TFile | null {
-  if (item.data.metadata.file instanceof TFile) {
+  if (isLiveVaultFile(stateManager, item.data.metadata.file)) {
     return item.data.metadata.file;
   }
   const accessor = item.data.metadata.fileAccessor;
@@ -50,7 +56,7 @@ function resolveExistingLinkedFile(stateManager: StateManager, item: Item): TFil
       accessor.target,
       stateManager.file.path
     );
-    if (dest instanceof TFile) return dest;
+    if (isLiveVaultFile(stateManager, dest)) return dest;
   }
   return null;
 }
@@ -60,6 +66,7 @@ async function openFileInPreferredLeaf(
   file: TFile,
   openMode: TaskNoteOpenMode
 ) {
+  if (!isLiveVaultFile(stateManager, file)) return;
   const leaf =
     openMode === 'tab'
       ? stateManager.app.workspace.getLeaf('tab')

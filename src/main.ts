@@ -526,6 +526,18 @@ export default class KanbanPlugin extends Plugin {
       })
     );
 
+    this.registerEvent(
+      app.vault.on('delete', (file) => {
+        if (file instanceof TFile && file.extension === 'md') {
+          this.stateManagers.forEach((manager) => {
+            if (manager.file.path !== file.path) {
+              manager.unlinkDeletedNote(file);
+            }
+          });
+        }
+      })
+    );
+
     const notifyFileChange = debounce(
       (file: TFile) => {
         this.stateManagers.forEach((manager) => {

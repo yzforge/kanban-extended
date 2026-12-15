@@ -107,6 +107,39 @@ export function linkTaskTitleInRawTitle(
   return rebuilt + rest;
 }
 
+/**
+ * Unwraps a standalone task-detail WikiLink or Markdown link on the first line back to plain text,
+ * strictly preserving priority (#P0-#P3), dates (@{...}), ordinary tags (#...), block-ids (^id),
+ * and indented sublists. Leaves tasks whose title contains surrounding prose untouched.
+ */
+export function unlinkTaskTitleInRawTitle(titleRaw: string, dateTrigger: string = '@'): string {
+  const [firstLine] = splitFirstLine(titleRaw);
+  const body = stripStructuredMetadataFromFirstLine(firstLine, dateTrigger, true).trim();
+  if (!body) return titleRaw;
+
+  let plainTitle: string | null = null;
+
+  const wikiMatch = body.match(/^\[\[([^\]|]+)(?:\|([^\]]+))?\]\]$/);
+  if (wikiMatch) {
+    const target = wikiMatch[1].trim();
+    const alias = wikiMatch[2]?.trim();
+    if (alias) {
+      plainTitle = alias;
+    } else {
+      const base = target.split('#')[0].split('/').pop() || target;
+      plainTitle = base.replace(/\.md$/i, '').trim();
+    }
+  } else {
+    const mdMatch = body.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+    if (mdMatch) {
+      plainTitle = mdMatch[1].trim();
+    }
+  }
+
+  if (!plainTitle) return titleRaw;
+  return linkTaskTitleInRawTitle(titleRaw, plainTitle, dateTrigger);
+}
+
 export function buildDefaultTaskNoteContent(params: {
   title: string;
   boardBasename: string;

@@ -13,6 +13,7 @@ import {
   getDefaultPresetTags,
   isCompletedLane,
   setPriorityInRawTitle,
+  unlinkTaskTitleInRawTitle,
   updateTaskRawTitle,
 } from './helpers/taskMetadata';
 import { getLocaleCode } from './lang/helpers';
@@ -660,6 +661,79 @@ export class StateManager {
           archive: {
             $set: [],
           },
+        },
+      });
+    });
+  }
+
+  /**
+   * When a linked task detail note is deleted from the vault, automatically restore
+   * matching task titles on this board back to plain text while preserving all metadata.
+   */
+  unlinkDeletedNote(deletedFile: TFile) {
+    if (!this.state || this.file.path === deletedFile.path) return;
+
+    const deletedPath = deletedFile.path;
+    const deletedPathNoExt = deletedPath.replace(/\.md$/i, '');
+    const deletedBasename = deletedFile.basename;
+    const boardParent = this.file.parent?.path || '';
+    const deletedRelativeNoExt =
+      boardParent && deletedPath.startsWith(`${boardParent}/`)
+        ? deletedPath.slice(boardParent.length + 1).replace(/\.md$/i, '')
+        : deletedPathNoExt;
+
+    const matchesDeletedTarget = (rawTarget: string | undefined): boolean => {
+      if (!rawTarget) return false;
+      let decoded = rawTarget;
+      try {
+        decoded = decodeURIComponent(rawTarget);
+      } catch {
+        // Keep raw target if URI decoding fails
+      }
+      const clean = decoded.split('#')[0].trim().replace(/^\.\//, '').replace(/\.md$/i, '');
+      if (!clean) return false;
+      return (
+        clean === deletedPathNoExt ||
+        clean === deletedRelativeNoExt ||
+        clean === deletedBasename
+      );
+    };
+
+    const dateTrigger = (this.getSetting('date-trigger') as string) || defaultDateTrigger;
+    let hasChanges = false;
+
+    const nextLanes = this.state.children.map((lane) => {
+      let laneChanged = false;
+      const nextItems = lane.children.map((item) => {
+        const linkedMatch =
+          item.data.metadata.file?.path === deletedPath ||
+          matchesDeletedTarget(item.data.metadata.fileAccessor?.target);
+
+        if (!linkedMatch) return item;
+
+        const unlinkedRaw = unlinkTaskTitleInRawTitle(item.data.titleRaw, dateTrigger);
+        if (unlinkedRaw === item.data.titleRaw) return item;
+
+        laneChanged = true;
+        hasChanges = true;
+        return this.updateItemContent(item, unlinkedRaw);
+      });
+
+      if (!laneChanged) return lane;
+      return update(lane, {
+        children: {
+          $set: nextItems,
+        },
+      });
+    });
+
+    if (!hasChanges) return;
+
+    this.setState((board) => {
+      if (!board) return board;
+      return update(board, {
+        children: {
+          $set: nextLanes,
         },
       });
     });

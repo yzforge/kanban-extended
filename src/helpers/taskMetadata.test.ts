@@ -32,6 +32,7 @@ import {
   setTagsInRawTitle,
   stripAllMetadataForDisplay,
   stripStructuredMetadataFromFirstLine,
+  unlinkTaskTitleInRawTitle,
   updateTaskRawTitle,
 } from './taskMetadata.ts';
 
@@ -341,5 +342,20 @@ describe('status tones & task detail note helpers', () => {
     assert.ok(mdEn.includes('## Background & Goals'));
     assert.ok(mdEn.includes('## Design'));
     assert.ok(mdEn.includes('## Notes & Progress'));
+  });
+
+  it('unlinks standalone task detail wikilink/mdlink losslessly without touching inline prose links', () => {
+    const wikiLinked =
+      '[[tasks/D02 训练循环、超参与 Loss 曲线实测|D02 训练循环、超参与 Loss 曲线实测]] #P1 @{2026-12-16} #调研 ^blk1\n\t- [ ] sub';
+    assert.equal(
+      unlinkTaskTitleInRawTitle(wikiLinked),
+      'D02 训练循环、超参与 Loss 曲线实测 #P1 @{2026-12-16} #调研 ^blk1\n\t- [ ] sub'
+    );
+
+    const mdLinked = '[Implement auth](tasks/Implement%20auth.md) #P0 @{2026-12-15} #backend';
+    assert.equal(unlinkTaskTitleInRawTitle(mdLinked), 'Implement auth #P0 @{2026-12-15} #backend');
+
+    const proseWithInlineLink = '联调 [[项目架构说明]] 中的 `auth` 模块 #P1 @{2026-12-18}';
+    assert.equal(unlinkTaskTitleInRawTitle(proseWithInlineLink), proseWithInlineLink);
   });
 });

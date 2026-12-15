@@ -375,15 +375,16 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
                                 ? bi('打开任务详情文档', 'Open task detail note')
                                 : bi('创建任务详情文档 (.md)', 'Create task detail note (.md)')
                             }
-                            onClick={() =>
+                            onClick={(e) => {
+                              e.stopPropagation();
                               void createOrOpenTaskDetailNote({
                                 stateManager,
                                 boardModifiers,
                                 item: row.item,
                                 path,
                                 laneTitle: row.laneTitle,
-                              })
-                            }
+                              });
+                            }}
                           >
                             <Icon name={hasLinkedNote ? 'lucide-file-text' : 'lucide-file-plus-2'} />
                           </button>
@@ -392,14 +393,15 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
                               type="button"
                               className="kp-table-edit-btn clickable-icon"
                               aria-label={bi('编辑任务详情', 'Edit task properties')}
-                              onClick={() =>
+                              onClick={(e) => {
+                                e.stopPropagation();
                                 openTaskModal({
                                   mode: 'edit',
                                   laneIndex: row.laneIndex,
                                   path,
                                   item: row.item,
-                                })
-                              }
+                                });
+                              }}
                             >
                               <Icon name="lucide-pencil" />
                             </button>

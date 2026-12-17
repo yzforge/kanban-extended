@@ -158,6 +158,7 @@ export async function createOrOpenTaskDetailNote(params: {
       : buildDefaultTaskNoteContent({
           title: cleanFileName,
           boardBasename: stateManager.file.basename,
+          boardLink: `${stateManager.file.path.replace(/\.md$/i, '')}|${stateManager.file.basename}`,
           status: laneTitle,
           priority: item.data.metadata.priority,
           startDateStr: item.data.metadata.startDateStr,

@@ -183,6 +183,7 @@ export function unlinkTaskTitleInRawTitle(titleRaw: string, dateTrigger: string 
 export function buildDefaultTaskNoteContent(params: {
   title: string;
   boardBasename: string;
+  boardLink?: string;
   status?: string;
   priority?: PriorityLevel | null;
   startDateStr?: string | null;
@@ -190,7 +191,8 @@ export function buildDefaultTaskNoteContent(params: {
   tags?: string[];
   locale?: 'zh' | 'en';
 }): string {
-  const fmLines: string[] = ['---', `source: "[[${params.boardBasename}]]"`];
+  const sourceTarget = params.boardLink || params.boardBasename;
+  const fmLines: string[] = ['---', `source: "[[${sourceTarget}]]"`];
   if (params.status) fmLines.push(`status: ${params.status}`);
   if (params.priority) fmLines.push(`priority: ${params.priority}`);
   if (params.startDateStr) fmLines.push(`start: ${params.startDateStr}`);
@@ -203,39 +205,8 @@ export function buildDefaultTaskNoteContent(params: {
     fmLines.push('tags:');
     cleanTags.forEach((t) => fmLines.push(`  - ${t}`));
   }
-  if (params.locale === 'en') {
-    fmLines.push(
-      '---',
-      '',
-      `# ${params.title}`,
-      '',
-      '## Background & Goals',
-      '',
-      '',
-      '## Design',
-      '',
-      '',
-      '## Notes & Progress',
-      '',
-      ''
-    );
-  } else {
-    fmLines.push(
-      '---',
-      '',
-      `# ${params.title}`,
-      '',
-      '## 背景与目标',
-      '',
-      '',
-      '## 方案设计',
-      '',
-      '',
-      '## 实现与排查记录',
-      '',
-      ''
-    );
-  }
+
+  fmLines.push('---', '');
 
   return fmLines.join('\n');
 }

@@ -312,7 +312,7 @@ describe('status tones & task detail note helpers', () => {
     );
   });
 
-  it('builds clean default note content with frontmatter and headings', () => {
+  it('builds clean default note content with frontmatter properties only', () => {
     const md = buildDefaultTaskNoteContent({
       title: '实现用户登录与权限校验接口',
       boardBasename: '开发需求',
@@ -323,11 +323,13 @@ describe('status tones & task detail note helpers', () => {
       tags: ['#后端'],
     });
     assert.ok(md.includes('source: "[[开发需求]]"'));
+    assert.ok(md.includes('status: 进行中'));
     assert.ok(md.includes('priority: P0'));
     assert.ok(md.includes('start: 2026-12-13'));
     assert.ok(md.includes('due: 2026-12-16'));
     assert.ok(md.includes('  - 后端'));
-    assert.ok(md.includes('# 实现用户登录与权限校验接口'));
+    assert.ok(!md.includes('## 背景与目标'));
+    assert.ok(md.endsWith('---\n'));
   });
 
   it('supports English locale outputs for badges, preset tags, and task notes', () => {
@@ -337,13 +339,14 @@ describe('status tones & task detail note helpers', () => {
     const mdEn = buildDefaultTaskNoteContent({
       title: 'Implement auth middleware',
       boardBasename: 'roadmap',
+      boardLink: 'projects/roadmap|roadmap',
       status: 'In Progress',
       priority: 'P0',
       locale: 'en',
     });
-    assert.ok(mdEn.includes('## Background & Goals'));
-    assert.ok(mdEn.includes('## Design'));
-    assert.ok(mdEn.includes('## Notes & Progress'));
+    assert.ok(mdEn.includes('source: "[[projects/roadmap|roadmap]]"'));
+    assert.ok(mdEn.includes('status: In Progress'));
+    assert.ok(!mdEn.includes('## Background & Goals'));
   });
 
   it('unlinks standalone task detail wikilink/mdlink losslessly without touching inline prose links', () => {

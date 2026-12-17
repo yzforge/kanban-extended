@@ -10,6 +10,8 @@ import {
   extractDateRangeFromRawTitle,
   extractOrdinaryTagsFromRawTitle,
   extractPriorityFromRawTitle,
+  findCompletedLaneIndex,
+  findReopenLaneIndex,
   formatDateBadgeText,
   formatDateRangeToken,
   getDateUrgency,
@@ -357,5 +359,20 @@ describe('status tones & task detail note helpers', () => {
 
     const proseWithInlineLink = '联调 [[项目架构说明]] 中的 `auth` 模块 #P1 @{2026-12-18}';
     assert.equal(unlinkTaskTitleInRawTitle(proseWithInlineLink), proseWithInlineLink);
+  });
+
+  it('finds completed and reopen lane indices accurately for bidirectional checkbox sync', () => {
+    const zhLanes = [
+      { title: '想法' },
+      { title: '待办' },
+      { title: '进行中' },
+      { title: '已完成' },
+    ];
+    assert.equal(findCompletedLaneIndex(zhLanes), 3);
+    assert.equal(findReopenLaneIndex(zhLanes, 3), 2);
+
+    const enNoDoing = [{ title: 'Backlog' }, { title: 'Todo' }, { title: 'Done' }];
+    assert.equal(findCompletedLaneIndex(enNoDoing), 2);
+    assert.equal(findReopenLaneIndex(enNoDoing, 2), 1);
   });
 });

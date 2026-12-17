@@ -10,6 +10,8 @@ import { Path } from './dnd/types';
 import { getEntityFromPath, moveEntity, updateParentEntity } from './dnd/util/data';
 import {
   PriorityLevel,
+  findCompletedLaneIndex,
+  findReopenLaneIndex,
   getDefaultPresetTags,
   isCompletedLane,
   setPriorityInRawTitle,
@@ -513,16 +515,37 @@ export class StateManager {
         },
       });
 
+      let targetLaneIndex = updates.laneIndex;
+      if (targetLaneIndex === undefined && updates.completed !== undefined) {
+        const laneDescriptors = nextBoard.children.map((l) => ({
+          title: l.data.title,
+          shouldMarkItemsComplete: l.data.shouldMarkItemsComplete,
+        }));
+        const srcLane = nextBoard.children[path[0]];
+        const srcIsDone = isCompletedLane(srcLane?.data.title, srcLane?.data.shouldMarkItemsComplete);
+        if (updates.completed && !srcIsDone) {
+          const doneIdx = findCompletedLaneIndex(laneDescriptors);
+          if (doneIdx >= 0 && doneIdx !== path[0]) {
+            targetLaneIndex = doneIdx;
+          }
+        } else if (!updates.completed && srcIsDone) {
+          const reopenIdx = findReopenLaneIndex(laneDescriptors, path[0]);
+          if (reopenIdx >= 0 && reopenIdx !== path[0]) {
+            targetLaneIndex = reopenIdx;
+          }
+        }
+      }
+
       if (
-        updates.laneIndex !== undefined &&
-        updates.laneIndex !== path[0] &&
-        nextBoard.children[updates.laneIndex]
+        targetLaneIndex !== undefined &&
+        targetLaneIndex !== path[0] &&
+        nextBoard.children[targetLaneIndex]
       ) {
         const srcLane = nextBoard.children[path[0]];
-        const destLane = nextBoard.children[updates.laneIndex];
+        const destLane = nextBoard.children[targetLaneIndex];
         const srcIsDone = isCompletedLane(srcLane?.data.title, srcLane?.data.shouldMarkItemsComplete);
         const destIsDone = isCompletedLane(destLane.data.title, destLane.data.shouldMarkItemsComplete);
-        const destPath: Path = [updates.laneIndex, destLane.children.length];
+        const destPath: Path = [targetLaneIndex, destLane.children.length];
         nextBoard = moveEntity(nextBoard, path, destPath, (entity: Item) => {
           if (updates.completed === undefined && srcIsDone !== destIsDone) {
             return update(entity, {
@@ -534,6 +557,47 @@ export class StateManager {
           }
           return entity;
         });
+      }
+
+      return nextBoard;
+    });
+  }
+
+  /**
+   * Atomically updates an item after toggling its checkbox and moves it into the
+   * completed lane when checked (or back to an active lane when unchecked from a completed lane).
+   */
+  toggleItemCompletion(path: Path, updatedItem: Item) {
+    this.setState((board) => {
+      if (!board) return board;
+
+      let nextBoard = updateParentEntity(board, path, {
+        children: {
+          [path[path.length - 1]]: {
+            $set: updatedItem,
+          },
+        },
+      });
+
+      const laneDescriptors = nextBoard.children.map((l) => ({
+        title: l.data.title,
+        shouldMarkItemsComplete: l.data.shouldMarkItemsComplete,
+      }));
+      const srcLane = nextBoard.children[path[0]];
+      if (!srcLane) return nextBoard;
+
+      const srcIsDone = isCompletedLane(srcLane.data.title, srcLane.data.shouldMarkItemsComplete);
+      let destLaneIndex = -1;
+
+      if (updatedItem.data.checked && !srcIsDone) {
+        destLaneIndex = findCompletedLaneIndex(laneDescriptors);
+      } else if (!updatedItem.data.checked && srcIsDone) {
+        destLaneIndex = findReopenLaneIndex(laneDescriptors, path[0]);
+      }
+
+      if (destLaneIndex >= 0 && destLaneIndex !== path[0] && nextBoard.children[destLaneIndex]) {
+        const destLane = nextBoard.children[destLaneIndex];
+        nextBoard = moveEntity(nextBoard, path, [destLaneIndex, destLane.children.length]);
       }
 
       return nextBoard;

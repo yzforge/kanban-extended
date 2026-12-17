@@ -6,9 +6,12 @@ import {
   PriorityLevel,
   addIsoDays,
   extractOrdinaryTagsFromRawTitle,
+  findCompletedLaneIndex,
+  findReopenLaneIndex,
   getDefaultPresetTags,
   getLocalTodayIso,
   getSemanticTagTone,
+  isCompletedLane,
   mergeBoardAndPresetTags,
   normalizeOrdinaryTag,
   stripStructuredMetadataFromFirstLine,
@@ -309,9 +312,18 @@ export const TaskEditModal = memo(function TaskEditModal({
                     type="button"
                     className={classcat(['kp-segment-btn', { 'is-selected': laneIndex === idx }])}
                     onClick={() => {
+                      const prevLane = boardData.children[laneIndex];
+                      const prevIsDone = isCompletedLane(
+                        prevLane?.data.title,
+                        prevLane?.data.shouldMarkItemsComplete
+                      );
+                      const nextIsDone = isCompletedLane(
+                        lane.data.title,
+                        lane.data.shouldMarkItemsComplete
+                      );
                       setLaneIndex(idx);
-                      if (!isEdit && lane.data.shouldMarkItemsComplete) {
-                        setCompleted(true);
+                      if (prevIsDone !== nextIsDone) {
+                        setCompleted(nextIsDone);
                       }
                     }}
                   >
@@ -323,7 +335,23 @@ export const TaskEditModal = memo(function TaskEditModal({
               <select
                 className="kp-select dropdown"
                 value={laneIndex}
-                onChange={(e) => setLaneIndex(Number((e.target as HTMLSelectElement).value))}
+                onChange={(e) => {
+                  const nextIdx = Number((e.target as HTMLSelectElement).value);
+                  const prevLane = boardData.children[laneIndex];
+                  const nextLane = boardData.children[nextIdx];
+                  const prevIsDone = isCompletedLane(
+                    prevLane?.data.title,
+                    prevLane?.data.shouldMarkItemsComplete
+                  );
+                  const nextIsDone = isCompletedLane(
+                    nextLane?.data.title,
+                    nextLane?.data.shouldMarkItemsComplete
+                  );
+                  setLaneIndex(nextIdx);
+                  if (prevIsDone !== nextIsDone) {
+                    setCompleted(nextIsDone);
+                  }
+                }}
               >
                 {boardData.children.map((lane, idx) => (
                   <option key={lane.id} value={idx}>
@@ -562,7 +590,26 @@ export const TaskEditModal = memo(function TaskEditModal({
               className="task-list-item-checkbox"
               checked={completed}
               data-task={completed ? getTaskStatusDone() : ' '}
-              onChange={(e) => setCompleted((e.target as HTMLInputElement).checked)}
+              onChange={(e) => {
+                const nextChecked = (e.target as HTMLInputElement).checked;
+                setCompleted(nextChecked);
+                const descriptors = boardData.children.map((l) => ({
+                  title: l.data.title,
+                  shouldMarkItemsComplete: l.data.shouldMarkItemsComplete,
+                }));
+                const currentLane = boardData.children[laneIndex];
+                const curIsDone = isCompletedLane(
+                  currentLane?.data.title,
+                  currentLane?.data.shouldMarkItemsComplete
+                );
+                if (nextChecked && !curIsDone) {
+                  const doneIdx = findCompletedLaneIndex(descriptors);
+                  if (doneIdx >= 0) setLaneIndex(doneIdx);
+                } else if (!nextChecked && curIsDone) {
+                  const reopenIdx = findReopenLaneIndex(descriptors, laneIndex);
+                  if (reopenIdx >= 0) setLaneIndex(reopenIdx);
+                }
+              }}
             />
             <span>{bi('标记为已完成', 'Mark as completed')}</span>
           </label>

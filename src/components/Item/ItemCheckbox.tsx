@@ -39,21 +39,23 @@ export const ItemCheckbox = memo(function ItemCheckbox({
         return next;
       });
 
-      boardModifiers.replaceItem(path, replacements);
+      if (replacements.length === 1) {
+        stateManager.toggleItemCompletion(path, replacements[0]);
+      } else {
+        boardModifiers.replaceItem(path, replacements);
+      }
     } else {
-      boardModifiers.updateItem(
-        path,
-        update(item, {
-          data: {
-            checkChar: {
-              $apply: (v) => {
-                return v === ' ' ? getTaskStatusDone() : ' ';
-              },
+      const toggled = update(item, {
+        data: {
+          checkChar: {
+            $apply: (v) => {
+              return v === ' ' ? getTaskStatusDone() : ' ';
             },
-            $toggle: ['checked'],
           },
-        })
-      );
+          $toggle: ['checked'],
+        },
+      });
+      stateManager.toggleItemCompletion(path, toggled);
     }
   }, [item, stateManager, boardModifiers, ...path]);
 

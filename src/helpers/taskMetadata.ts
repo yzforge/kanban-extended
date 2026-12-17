@@ -64,6 +64,46 @@ export function isCompletedLane(
   return getSemanticStatusTone(laneTitle) === 'done';
 }
 
+export interface LaneStatusDescriptor {
+  title: string;
+  shouldMarkItemsComplete?: boolean;
+}
+
+/**
+ * Finds the index of the board's completed lane (e.g. "已完成" / "Done" or marked complete).
+ */
+export function findCompletedLaneIndex(lanes: readonly LaneStatusDescriptor[]): number {
+  const markedIdx = lanes.findIndex((l) => !!l.shouldMarkItemsComplete);
+  if (markedIdx >= 0) return markedIdx;
+  return lanes.findIndex((l) => isCompletedLane(l.title, l.shouldMarkItemsComplete));
+}
+
+/**
+ * Finds the best active (non-completed) lane when unchecking a completed task:
+ * prefers "doing" ("进行中"/"In Progress"), then "todo" ("待办"/"Todo"),
+ * then the nearest non-completed lane.
+ */
+export function findReopenLaneIndex(
+  lanes: readonly LaneStatusDescriptor[],
+  currentLaneIndex: number
+): number {
+  const doingIdx = lanes.findIndex(
+    (l) => !isCompletedLane(l.title, l.shouldMarkItemsComplete) && getSemanticStatusTone(l.title) === 'doing'
+  );
+  if (doingIdx >= 0) return doingIdx;
+
+  const todoIdx = lanes.findIndex(
+    (l) => !isCompletedLane(l.title, l.shouldMarkItemsComplete) && getSemanticStatusTone(l.title) === 'todo'
+  );
+  if (todoIdx >= 0) return todoIdx;
+
+  for (let i = currentLaneIndex - 1; i >= 0; i--) {
+    if (!isCompletedLane(lanes[i].title, lanes[i].shouldMarkItemsComplete)) return i;
+  }
+
+  return lanes.findIndex((l) => !isCompletedLane(l.title, l.shouldMarkItemsComplete));
+}
+
 export function sanitizeTaskNoteFileName(
   titleRaw: string,
   dateTrigger: string = '@',

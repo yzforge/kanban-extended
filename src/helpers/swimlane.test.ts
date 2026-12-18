@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 
 import {
   SWIMLANE_ROWS,
+  buildSwimlaneRows,
   computeSwimlaneDropIndex,
   getRowKeyForPriority,
   isNoOpSwimlaneMove,
@@ -17,6 +18,26 @@ describe('swimlane row mapping & drop index calculation', () => {
     assert.equal(getRowKeyForPriority('P0'), 'P0');
     assert.equal(getRowKeyForPriority(null), 'NONE');
     assert.equal(getRowKeyForPriority(undefined), 'NONE');
+  });
+
+  it('builds dynamic swimlane rows from custom priority definitions', () => {
+    const customPriorities = [
+      { id: 'High', label: 'Urgent', color: 'red' as const },
+      { id: 'Medium', label: 'Normal', color: 'yellow' as const },
+      { id: 'Low', label: 'Later', color: 'green' as const },
+    ];
+    const rows = buildSwimlaneRows(customPriorities);
+    assert.deepEqual(
+      rows.map((r) => ({ key: r.key, accentClass: r.accentClass })),
+      [
+        { key: 'High', accentClass: 'kp-tone-red' },
+        { key: 'Medium', accentClass: 'kp-tone-yellow' },
+        { key: 'Low', accentClass: 'kp-tone-green' },
+        { key: 'NONE', accentClass: 'kp-tone-none' },
+      ]
+    );
+    assert.equal(getRowKeyForPriority('high', customPriorities), 'High');
+    assert.equal(getRowKeyForPriority('P0', customPriorities), 'NONE');
   });
 
   it('computes exact lane index when dropping before or after a card in cell', () => {

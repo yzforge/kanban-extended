@@ -14,11 +14,12 @@ import {
   ItemTemplate,
   Lane,
   LaneTemplate,
+  ProjectNote,
 } from 'src/components/types';
 import { laneTitleWithMaxItems } from 'src/helpers';
 import { normalizePriority, parseDateRangeString } from 'src/helpers/taskMetadata';
 import { defaultSort } from 'src/helpers/util';
-import { t } from 'src/lang/helpers';
+import { bi, t } from 'src/lang/helpers';
 import { visit } from 'unist-util-visit';
 
 import { archiveString, completeString, settingsToCodeblock } from '../common';
@@ -52,6 +53,7 @@ interface TaskItem extends ListItem {
 export function listItemToItemData(stateManager: StateManager, md: string, item: TaskItem) {
   const moveTags = stateManager.getSetting('move-tags');
   const moveDates = stateManager.getSetting('move-dates');
+  const priorityLevels = stateManager.getPriorityLevels();
 
   const startNode = item.children.first();
   const endNode = item.children.last();
@@ -133,7 +135,7 @@ export function listItemToItemData(stateManager: StateManager, md: string, item:
         genericNode.type === 'hashtag' &&
         !(parent.children.first() as any)?.value?.startsWith('```')
       ) {
-        const parsedPriority = normalizePriority(genericNode.value);
+        const parsedPriority = normalizePriority(genericNode.value, priorityLevels);
         if (parsedPriority) {
           if (!itemData.metadata.priority) {
             itemData.metadata.priority = parsedPriority;
@@ -251,6 +253,8 @@ export function listItemToItemData(stateManager: StateManager, md: string, item:
   return itemData;
 }
 
+const NOTES_HEADING_RE = /^(便签|备忘|项目便签|notes|note|memo|project notes)$/i;
+
 function isArchiveLane(child: Content, children: Content[], currentIndex: number) {
   if (child.type !== 'heading') {
     return false;
@@ -266,6 +270,45 @@ function isArchiveLane(child: Content, children: Content[], currentIndex: number
   return prev && prev.type === 'thematicBreak';
 }
 
+function isNotesSection(child: Content, children: Content[], currentIndex: number) {
+  if (child.type !== 'heading') {
+    return false;
+  }
+
+  const headingText = toString(child, { includeImageAlt: false }).trim();
+  if (!NOTES_HEADING_RE.test(headingText)) {
+    return false;
+  }
+
+  const prev = getPrevSibling(children, currentIndex);
+
+  return prev && prev.type === 'thematicBreak';
+}
+
+function listItemToProjectNote(md: string, item: ListItem): ProjectNote | null {
+  const startNode = item.children.first();
+  const endNode = item.children.last();
+  if (!startNode || !endNode) return null;
+
+  const start =
+    startNode.type === 'paragraph'
+      ? getNodeContentBoundary(startNode).start
+      : startNode.position.start.offset;
+  const end =
+    endNode.type === 'paragraph'
+      ? getNodeContentBoundary(endNode).end
+      : endNode.position.end.offset;
+
+  const raw = getStringFromBoundary(md, { start, end });
+  const content = dedentNewLines(replaceBrs(raw)).replace(/^\[[ xX]\]\s+/, '').trim();
+  if (!content) return null;
+
+  return {
+    id: generateInstanceId(),
+    content,
+  };
+}
+
 export function astToUnhydratedBoard(
   stateManager: StateManager,
   settings: KanbanSettings,
@@ -275,9 +318,11 @@ export function astToUnhydratedBoard(
 ): Board {
   const lanes: Lane[] = [];
   const archive: Item[] = [];
+  const notes: ProjectNote[] = [];
   root.children.forEach((child, index) => {
     if (child.type === 'heading') {
       const isArchive = isArchiveLane(child, root.children, index);
+      const isNotes = !isArchive && isNotesSection(child, root.children, index);
       const headingBoundary = getNodeContentBoundary(child as Parent);
       const title = getStringFromBoundary(md, headingBoundary);
 
@@ -302,16 +347,29 @@ export function astToUnhydratedBoard(
         return true;
       });
 
-      if (isArchive && list) {
-        archive.push(
-          ...(list as List).children.map((listItem) => {
-            return {
-              ...ItemTemplate,
-              id: generateInstanceId(),
-              data: listItemToItemData(stateManager, md, listItem),
-            };
-          })
-        );
+      if (isArchive) {
+        if (list) {
+          archive.push(
+            ...(list as List).children.map((listItem) => {
+              return {
+                ...ItemTemplate,
+                id: generateInstanceId(),
+                data: listItemToItemData(stateManager, md, listItem),
+              };
+            })
+          );
+        }
+
+        return;
+      }
+
+      if (isNotes) {
+        if (list) {
+          (list as List).children.forEach((listItem) => {
+            const note = listItemToProjectNote(md, listItem);
+            if (note) notes.push(note);
+          });
+        }
 
         return;
       }
@@ -355,6 +413,7 @@ export function astToUnhydratedBoard(
       settings,
       frontmatter,
       archive,
+      notes,
       isSearching: false,
       errors: [],
     },
@@ -455,6 +514,23 @@ function laneToMd(lane: Lane) {
   return lines.join('\n');
 }
 
+function notesToMd(notes: ProjectNote[] | undefined) {
+  if (!notes?.length) return '';
+
+  const heading = bi('便签', 'Notes');
+  const lines: string[] = [archiveString, '', `## ${heading}`, ''];
+
+  notes.forEach((note) => {
+    const trimmed = note.content.trim();
+    if (trimmed) {
+      lines.push(`- ${indentNewLines(trimmed)}`);
+    }
+  });
+
+  lines.push('', '');
+  return lines.join('\n');
+}
+
 function archiveToMd(archive: Item[]) {
   if (archive.length) {
     const lines: string[] = [archiveString, '', `## ${t('Archive')}`, ''];
@@ -476,5 +552,11 @@ export function boardToMd(board: Board) {
 
   const frontmatter = ['---', '', stringifyYaml(board.data.frontmatter), '---', '', ''].join('\n');
 
-  return frontmatter + lanes + archiveToMd(board.data.archive) + settingsToCodeblock(board);
+  return (
+    frontmatter +
+    lanes +
+    notesToMd(board.data.notes) +
+    archiveToMd(board.data.archive) +
+    settingsToCodeblock(board)
+  );
 }

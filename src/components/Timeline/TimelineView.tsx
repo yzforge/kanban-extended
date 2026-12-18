@@ -23,6 +23,7 @@ import {
   formatDateBadgeText,
   getDateUrgency,
   getLocalTodayIso,
+  getPriorityToneClass,
   getSemanticStatusTone,
   getSemanticTagTone,
   stripAllMetadataForDisplay,
@@ -89,6 +90,11 @@ export const TimelineView = memo(function TimelineView({
   const activeDragRef = useRef<ActiveBarDrag | null>(null);
 
   const dateTrigger = (stateManager.getSetting('date-trigger') as string) || defaultDateTrigger;
+  const prioritySetting = stateManager.useSetting('priority-levels');
+  const priorityLevels = useMemo(
+    () => stateManager.getPriorityLevels(),
+    [stateManager, prioritySetting]
+  );
   const todayIso = useMemo(() => getLocalTodayIso(), []);
   const pxPerDay = scale === 'day' ? 36 : 16;
 
@@ -111,7 +117,8 @@ export const TimelineView = memo(function TimelineView({
           laneTitle: lane.data.title,
           shouldMarkItemsComplete: !!lane.data.shouldMarkItemsComplete,
           displayTitle:
-            stripAllMetadataForDisplay(item.data.titleRaw, dateTrigger) || item.data.titleRaw,
+            stripAllMetadataForDisplay(item.data.titleRaw, dateTrigger, priorityLevels) ||
+            item.data.titleRaw,
           priority: item.data.metadata.priority ?? null,
           startDateStr: item.data.metadata.startDateStr ?? null,
           dueDateStr: item.data.metadata.dueDateStr ?? null,
@@ -136,7 +143,7 @@ export const TimelineView = memo(function TimelineView({
     });
 
     return { scheduled: withDate, unscheduled: withoutDate };
-  }, [boardData, search, dateTrigger]);
+  }, [boardData, search, dateTrigger, priorityLevels]);
 
   const range = useMemo(
     () => computeTimelineRange(scheduled, scale, todayIso),
@@ -423,9 +430,7 @@ export const TimelineView = memo(function TimelineView({
 
                   const path = [entry.laneIndex, entry.laneItemIndex];
                   const urgency = getDateUrgency(previewDates.dueDateStr, entry.item.data.checked);
-                  const priorityClass = entry.priority
-                    ? `is-priority-${entry.priority.toLowerCase()}`
-                    : 'is-priority-none';
+                  const priorityClass = getPriorityToneClass(entry.priority, priorityLevels);
                   const badgeLabel =
                     formatDateBadgeText(
                       previewDates.startDateStr,
@@ -613,9 +618,7 @@ export const TimelineView = memo(function TimelineView({
           <div className="kp-tl-unscheduled-list">
             {unscheduled.map((entry) => {
               const path = [entry.laneIndex, entry.laneItemIndex];
-              const priorityClass = entry.priority
-                ? `is-priority-${entry.priority.toLowerCase()}`
-                : 'is-priority-none';
+              const priorityClass = getPriorityToneClass(entry.priority, priorityLevels);
 
               return (
                 <div

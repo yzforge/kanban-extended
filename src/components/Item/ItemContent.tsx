@@ -13,7 +13,12 @@ import {
 import { StateManager } from 'src/StateManager';
 import { useNestedEntityPath } from 'src/dnd/components/Droppable';
 import { Path } from 'src/dnd/types';
-import { formatDateBadgeText, getDateUrgency, getSemanticTagTone } from 'src/helpers/taskMetadata';
+import {
+  formatDateBadgeText,
+  getDateUrgency,
+  getPriorityToneClass,
+  getSemanticTagTone,
+} from 'src/helpers/taskMetadata';
 import { bi, getLocaleCode } from 'src/lang/helpers';
 import { getTaskStatusDone, toggleTaskString } from 'src/parsers/helpers/inlineMetadata';
 
@@ -292,6 +297,8 @@ export const ItemContent = memo(function ItemContent({
   }
 
   const priority = item.data.metadata.priority;
+  const priorityLevels = stateManager.getPriorityLevels();
+  const priorityToneClass = getPriorityToneClass(priority, priorityLevels);
   const startDateStr = item.data.metadata.startDateStr;
   const dueDateStr = item.data.metadata.dueDateStr;
   const dateBadgeText = formatDateBadgeText(startDateStr, dueDateStr, undefined, getLocaleCode());
@@ -328,7 +335,7 @@ export const ItemContent = memo(function ItemContent({
                   className={classcat([
                     'kp-pill',
                     'kp-priority-pill',
-                    `is-priority-${priority.toLowerCase()}`,
+                    priorityToneClass,
                   ])}
                   onClick={(e) => {
                     if (!onOpenQuickEdit) return;

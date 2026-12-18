@@ -1,9 +1,9 @@
 import update from 'immutability-helper';
-import { Menu, Platform } from 'obsidian';
+import { Menu, Notice, Platform } from 'obsidian';
 import { Dispatch, StateUpdater, useContext, useEffect, useMemo, useState } from 'preact/hooks';
 import { Path } from 'src/dnd/types';
 import { defaultSort } from 'src/helpers/util';
-import { t } from 'src/lang/helpers';
+import { bi, t } from 'src/lang/helpers';
 import { lableToName } from 'src/parsers/helpers/inlineMetadata';
 
 import { anyToString } from '../Item/MetadataTable';
@@ -100,7 +100,28 @@ export function useSettingsMenu({ setEditState, path, lane }: UseSettingsMenuPar
           .setIcon('lucide-archive')
           .setTitle(t('Archive cards'))
           .onClick(() => setConfirmAction('archive-items'));
-      })
+      });
+
+    if (lane.children.length > 0) {
+      menu.addItem((item) => {
+        item
+          .setIcon('lucide-sticky-note')
+          .setTitle(bi('迁入项目便签', 'Move cards to project notes'))
+          .onClick(() => {
+            const count = lane.children.length;
+            const laneIdx = path[path.length - 1];
+            stateManager.moveLaneItemsToNotes(laneIdx);
+            new Notice(
+              bi(
+                `已将 ${count} 条内容迁入「项目便签」`,
+                `Moved ${count} items to Project Notes`
+              )
+            );
+          });
+      });
+    }
+
+    menu
       .addSeparator()
       .addItem((i) => {
         i.setIcon('arrow-left-to-line')

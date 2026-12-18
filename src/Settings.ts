@@ -30,7 +30,13 @@ import {
   TagSortSettingTemplate,
 } from './components/types';
 import { getParentWindow } from './dnd/util/getWindow';
-import { getDefaultPresetTags, parsePresetTagsInput } from './helpers/taskMetadata';
+import {
+  PriorityConfigItem,
+  getDefaultPresetTags,
+  getDefaultPriorityLevels,
+  parsePresetTagsInput,
+  sanitizePriorityConfig,
+} from './helpers/taskMetadata';
 import { bi, getLocaleCode, t } from './lang/helpers';
 import KanbanPlugin from './main';
 import { frontmatterKey } from './parsers/common';
@@ -43,6 +49,7 @@ import {
 } from './settingHelpers';
 import { cleanUpDateSettings, renderDateSettings } from './settings/DateColorSettings';
 import { cleanupMetadataSettings, renderMetadataSettings } from './settings/MetadataSettings';
+import { cleanupPrioritySettings, renderPrioritySettings } from './settings/PrioritySettings';
 import { cleanUpTagSettings, renderTagSettings } from './settings/TagColorSettings';
 import { cleanUpTagSortSettings, renderTagSortSettings } from './settings/TagSortSettings';
 
@@ -58,6 +65,7 @@ export interface KanbanSettings {
   'view-mode'?: KanbanExtendedViewMode;
   'hide-empty-swimlanes'?: boolean;
   'timeline-scale'?: TimelineScale;
+  'priority-levels'?: PriorityConfigItem[];
   'preset-tags'?: string[];
   'task-note-subfolder'?: string;
   'task-note-open-mode'?: TaskNoteOpenMode;
@@ -112,6 +120,7 @@ export const settingKeyLookup: Set<keyof KanbanSettings> = new Set([
   'view-mode',
   'hide-empty-swimlanes',
   'timeline-scale',
+  'priority-levels',
   'preset-tags',
   'task-note-subfolder',
   'task-note-open-mode',
@@ -338,6 +347,41 @@ export class SettingsManager {
               });
           });
       });
+
+    new Setting(contentEl)
+      .setName(bi('优先级体系（自定义标签与数量）', 'Priority levels (custom tags & count)'))
+      .setDesc(
+        bi(
+          '自由定制优先级标签名（如 P0–P3、高/中/低、High/Medium/Low）、数量（1–8 级）、排序与颜色；看板、泳道、表格与时间轴自动同步生效。',
+          'Customize priority tags (e.g. P0–P3, High/Medium/Low), count (1–8), order, and colors across Board, Swimlane, Table, and Timeline views.'
+        )
+      );
+
+    const priorityContainer = contentEl.createDiv({ cls: 'kp-priority-settings-host' });
+    const [localPriorities, globalPriorities] = this.getSetting('priority-levels', local);
+    const resolvedPriorities = sanitizePriorityConfig(
+      localPriorities ?? globalPriorities,
+      getLocaleCode()
+    );
+    renderPrioritySettings(
+      priorityContainer,
+      resolvedPriorities,
+      (nextLevels) => {
+        this.applySettingsUpdate({
+          'priority-levels': { $set: nextLevels },
+        });
+      },
+      () => {
+        const [, globalVal] = this.getSetting('priority-levels', local);
+        this.applySettingsUpdate({ $unset: ['priority-levels'] });
+        return globalVal
+          ? sanitizePriorityConfig(globalVal, getLocaleCode())
+          : getDefaultPriorityLevels(getLocaleCode());
+      }
+    );
+    this.cleanupFns.push(() => {
+      cleanupPrioritySettings(priorityContainer);
+    });
 
     new Setting(contentEl)
       .setName(bi('常用预设标签', 'Default quick tags'))

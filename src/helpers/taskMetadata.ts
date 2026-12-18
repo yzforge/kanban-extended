@@ -1,6 +1,110 @@
-export type PriorityLevel = 'P0' | 'P1' | 'P2' | 'P3';
+export type PriorityLevel = string;
+
+export type PriorityColorKey = 'red' | 'orange' | 'yellow' | 'green' | 'blue' | 'purple' | 'gray';
+
+export const PRIORITY_COLOR_KEYS: readonly PriorityColorKey[] = [
+  'red',
+  'orange',
+  'yellow',
+  'green',
+  'blue',
+  'purple',
+  'gray',
+] as const;
+
+export interface PriorityConfigItem {
+  id: string;
+  label: string;
+  color: PriorityColorKey;
+}
+
+export const DEFAULT_PRIORITY_LEVELS: readonly PriorityConfigItem[] = [
+  { id: 'P0', label: '紧急', color: 'red' },
+  { id: 'P1', label: '高优', color: 'orange' },
+  { id: 'P2', label: '常规', color: 'blue' },
+  { id: 'P3', label: '低优', color: 'gray' },
+] as const;
+
+export const DEFAULT_PRIORITY_LEVELS_EN: readonly PriorityConfigItem[] = [
+  { id: 'P0', label: 'Critical', color: 'red' },
+  { id: 'P1', label: 'High', color: 'orange' },
+  { id: 'P2', label: 'Normal', color: 'blue' },
+  { id: 'P3', label: 'Low', color: 'gray' },
+] as const;
+
+export const SIMPLE_PRIORITY_LEVELS_ZH: readonly PriorityConfigItem[] = [
+  { id: '高', label: '高优先级', color: 'red' },
+  { id: '中', label: '中优先级', color: 'orange' },
+  { id: '低', label: '低优先级', color: 'blue' },
+] as const;
+
+export const SIMPLE_PRIORITY_LEVELS_EN: readonly PriorityConfigItem[] = [
+  { id: 'High', label: 'High', color: 'red' },
+  { id: 'Medium', label: 'Medium', color: 'orange' },
+  { id: 'Low', label: 'Low', color: 'blue' },
+] as const;
 
 export const PRIORITY_LEVELS: readonly PriorityLevel[] = ['P0', 'P1', 'P2', 'P3'] as const;
+
+export function getDefaultPriorityLevels(locale: 'zh' | 'en' = 'zh'): PriorityConfigItem[] {
+  const source = locale === 'en' ? DEFAULT_PRIORITY_LEVELS_EN : DEFAULT_PRIORITY_LEVELS;
+  return source.map((item) => ({ ...item }));
+}
+
+export function sanitizePriorityId(raw: string | null | undefined): string {
+  if (!raw) return '';
+  return raw
+    .trim()
+    .replace(/^#+/, '')
+    .replace(/[\u2000-\u206F\u2E00-\u2E7F'!"#$%&()*+,.:;<=>?@^`{|}~[\]\\\s\n\r/]+/g, '');
+}
+
+export function sanitizePriorityConfig(
+  raw: unknown,
+  fallbackLocale: 'zh' | 'en' = 'zh'
+): PriorityConfigItem[] {
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return getDefaultPriorityLevels(fallbackLocale);
+  }
+  const seen = new Set<string>();
+  const out: PriorityConfigItem[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const obj = entry as Partial<PriorityConfigItem>;
+    const id = sanitizePriorityId(obj.id);
+    if (!id) continue;
+    const lower = id.toLocaleLowerCase();
+    if (seen.has(lower)) continue;
+    seen.add(lower);
+    const color: PriorityColorKey = PRIORITY_COLOR_KEYS.includes(obj.color as PriorityColorKey)
+      ? (obj.color as PriorityColorKey)
+      : 'blue';
+    out.push({
+      id,
+      label: typeof obj.label === 'string' ? obj.label.trim() : '',
+      color,
+    });
+    if (out.length >= 8) break;
+  }
+  return out.length > 0 ? out : getDefaultPriorityLevels(fallbackLocale);
+}
+
+export function getPriorityColorKey(
+  priority: PriorityLevel | null | undefined,
+  priorities: readonly PriorityConfigItem[] = DEFAULT_PRIORITY_LEVELS
+): PriorityColorKey | 'none' {
+  if (!priority) return 'none';
+  const lower = priority.trim().replace(/^#+/, '').toLocaleLowerCase();
+  const hit = priorities.find((p) => p.id.toLocaleLowerCase() === lower);
+  return hit ? hit.color : 'none';
+}
+
+export function getPriorityToneClass(
+  priority: PriorityLevel | null | undefined,
+  priorities: readonly PriorityConfigItem[] = DEFAULT_PRIORITY_LEVELS
+): string {
+  return `kp-tone-${getPriorityColorKey(priority, priorities)}`;
+}
 
 export const DEFAULT_PRESET_TAGS: readonly string[] = [
   '#后端',
@@ -107,9 +211,10 @@ export function findReopenLaneIndex(
 export function sanitizeTaskNoteFileName(
   titleRaw: string,
   dateTrigger: string = '@',
-  locale: 'zh' | 'en' = 'zh'
+  locale: 'zh' | 'en' = 'zh',
+  priorities: readonly PriorityConfigItem[] = DEFAULT_PRIORITY_LEVELS
 ): string {
-  const clean = stripAllMetadataForDisplay(titleRaw, dateTrigger)
+  const clean = stripAllMetadataForDisplay(titleRaw, dateTrigger, priorities)
     .replace(/[\\/:*?"<>|#^\[\]]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -126,12 +231,13 @@ export function sanitizeTaskNoteFileName(
 export function linkTaskTitleInRawTitle(
   titleRaw: string,
   markdownLink: string,
-  dateTrigger: string = '@'
+  dateTrigger: string = '@',
+  priorities: readonly PriorityConfigItem[] = DEFAULT_PRIORITY_LEVELS
 ): string {
   const [firstLine, rest] = splitFirstLine(titleRaw);
-  const priority = extractPriorityFromRawTitle(firstLine, dateTrigger);
-  const dates = extractDateRangeFromRawTitle(firstLine, dateTrigger);
-  const tags = extractOrdinaryTagsFromRawTitle(firstLine, dateTrigger);
+  const priority = extractPriorityFromRawTitle(firstLine, dateTrigger, priorities);
+  const dates = extractDateRangeFromRawTitle(firstLine, dateTrigger, priorities);
+  const tags = extractOrdinaryTagsFromRawTitle(firstLine, dateTrigger, priorities);
   const blockIdMatch = firstLine.match(/(\s+\^[a-zA-Z0-9-]+)$/);
   const blockIdSuffix = blockIdMatch ? blockIdMatch[1] : '';
 
@@ -140,21 +246,25 @@ export function linkTaskTitleInRawTitle(
     rebuilt += blockIdSuffix;
   }
 
-  rebuilt = setPriorityInRawTitle(rebuilt, priority, dateTrigger);
-  rebuilt = setDateRangeInRawTitle(rebuilt, dates.startDateStr, dates.dueDateStr, dateTrigger);
-  rebuilt = setTagsInRawTitle(rebuilt, tags, dateTrigger);
+  rebuilt = setPriorityInRawTitle(rebuilt, priority, dateTrigger, priorities);
+  rebuilt = setDateRangeInRawTitle(rebuilt, dates.startDateStr, dates.dueDateStr, dateTrigger, priorities);
+  rebuilt = setTagsInRawTitle(rebuilt, tags, dateTrigger, priorities);
 
   return rebuilt + rest;
 }
 
 /**
  * Unwraps a standalone task-detail WikiLink or Markdown link on the first line back to plain text,
- * strictly preserving priority (#P0-#P3), dates (@{...}), ordinary tags (#...), block-ids (^id),
+ * strictly preserving priority tags, dates (@{...}), ordinary tags (#...), block-ids (^id),
  * and indented sublists. Leaves tasks whose title contains surrounding prose untouched.
  */
-export function unlinkTaskTitleInRawTitle(titleRaw: string, dateTrigger: string = '@'): string {
+export function unlinkTaskTitleInRawTitle(
+  titleRaw: string,
+  dateTrigger: string = '@',
+  priorities: readonly PriorityConfigItem[] = DEFAULT_PRIORITY_LEVELS
+): string {
   const [firstLine] = splitFirstLine(titleRaw);
-  const body = stripStructuredMetadataFromFirstLine(firstLine, dateTrigger, true).trim();
+  const body = stripStructuredMetadataFromFirstLine(firstLine, dateTrigger, true, priorities).trim();
   if (!body) return titleRaw;
 
   let plainTitle: string | null = null;
@@ -177,7 +287,7 @@ export function unlinkTaskTitleInRawTitle(titleRaw: string, dateTrigger: string 
   }
 
   if (!plainTitle) return titleRaw;
-  return linkTaskTitleInRawTitle(titleRaw, plainTitle, dateTrigger);
+  return linkTaskTitleInRawTitle(titleRaw, plainTitle, dateTrigger, priorities);
 }
 
 export function buildDefaultTaskNoteContent(params: {
@@ -237,7 +347,10 @@ export function getSemanticTagTone(tag: string | null | undefined): SemanticTagT
   return 'default';
 }
 
-export function parsePresetTagsInput(raw: string | string[] | null | undefined): string[] {
+export function parsePresetTagsInput(
+  raw: string | string[] | null | undefined,
+  priorities: readonly PriorityConfigItem[] = DEFAULT_PRIORITY_LEVELS
+): string[] {
   const list = Array.isArray(raw)
     ? raw
     : typeof raw === 'string'
@@ -246,7 +359,7 @@ export function parsePresetTagsInput(raw: string | string[] | null | undefined):
   const seen = new Set<string>();
   const out: string[] = [];
   for (const entry of list) {
-    const norm = normalizeOrdinaryTag(entry);
+    const norm = normalizeOrdinaryTag(entry, priorities);
     if (!norm) continue;
     const lower = norm.toLocaleLowerCase();
     if (!seen.has(lower)) {
@@ -259,12 +372,13 @@ export function parsePresetTagsInput(raw: string | string[] | null | undefined):
 
 export function mergeBoardAndPresetTags(
   boardTags: readonly string[],
-  presetTags: readonly string[] = DEFAULT_PRESET_TAGS
+  presetTags: readonly string[] = DEFAULT_PRESET_TAGS,
+  priorities: readonly PriorityConfigItem[] = DEFAULT_PRIORITY_LEVELS
 ): string[] {
   const seen = new Set<string>();
   const merged: string[] = [];
   for (const raw of [...presetTags, ...boardTags]) {
-    const norm = normalizeOrdinaryTag(raw);
+    const norm = normalizeOrdinaryTag(raw, priorities);
     if (!norm) continue;
     const lower = norm.toLocaleLowerCase();
     if (!seen.has(lower)) {
@@ -330,18 +444,25 @@ export interface BoardProgressStats {
 }
 
 const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
-const PRIORITY_TAG_RE = /^#?[pP]([0-3])$/;
 const TAG_STOP_RE = /[\u2000-\u206F\u2E00-\u2E7F'!"#$%&()*+,.:;<=>?@^`{|}~[\]\\\s\n\r/-]/;
 
-export function normalizePriority(input: string | null | undefined): PriorityLevel | null {
+export function normalizePriority(
+  input: string | null | undefined,
+  priorities: readonly PriorityConfigItem[] = DEFAULT_PRIORITY_LEVELS
+): PriorityLevel | null {
   if (!input) return null;
-  const match = input.trim().match(PRIORITY_TAG_RE);
-  if (!match) return null;
-  return `P${match[1]}` as PriorityLevel;
+  const cleaned = input.trim().replace(/^#+/, '');
+  if (!cleaned) return null;
+  const lower = cleaned.toLocaleLowerCase();
+  const matched = priorities.find((p) => p.id.toLocaleLowerCase() === lower);
+  return matched ? matched.id : null;
 }
 
-export function isPriorityTag(tag: string | null | undefined): boolean {
-  return normalizePriority(tag) !== null;
+export function isPriorityTag(
+  tag: string | null | undefined,
+  priorities: readonly PriorityConfigItem[] = DEFAULT_PRIORITY_LEVELS
+): boolean {
+  return normalizePriority(tag, priorities) !== null;
 }
 
 export function isValidIsoDate(str: string | null | undefined): str is string {
@@ -487,7 +608,8 @@ export function formatDateBadgeText(
  */
 function scanFirstLine(
   line: string,
-  dateTrigger: string = '@'
+  dateTrigger: string = '@',
+  priorities: readonly PriorityConfigItem[] = DEFAULT_PRIORITY_LEVELS
 ): {
   prioritySpans: TokenSpan[];
   dateSpans: TokenSpan[];
@@ -581,7 +703,7 @@ function scanFirstLine(
       }
       const fullTag = line.slice(i, tagEnd);
       if (fullTag.length > 1) {
-        const priority = normalizePriority(fullTag);
+        const priority = normalizePriority(fullTag, priorities);
         if (priority) {
           prioritySpans.push({
             start: i,
@@ -615,7 +737,7 @@ function scanFirstLine(
     if (!m) break;
     const tagText = m[1];
     const tagStart = cursor.length - tagText.length;
-    if (isPriorityTag(tagText)) break;
+    if (isPriorityTag(tagText, priorities)) break;
     // Ensure not inside code/link by checking balanced backticks/brackets before tagStart
     const prefix = cursor.slice(0, tagStart);
     const backticks = (prefix.match(/`/g) || []).length;
@@ -668,20 +790,22 @@ function insertTokenAt(line: string, index: number, token: string): string {
 
 export function extractPriorityFromRawTitle(
   titleRaw: string,
-  dateTrigger: string = '@'
+  dateTrigger: string = '@',
+  priorities: readonly PriorityConfigItem[] = DEFAULT_PRIORITY_LEVELS
 ): PriorityLevel | null {
   const [firstLine] = splitFirstLine(titleRaw);
-  const { prioritySpans } = scanFirstLine(firstLine, dateTrigger);
+  const { prioritySpans } = scanFirstLine(firstLine, dateTrigger, priorities);
   if (!prioritySpans.length) return null;
-  return prioritySpans[0].value as PriorityLevel;
+  return prioritySpans[0].value;
 }
 
 export function extractDateRangeFromRawTitle(
   titleRaw: string,
-  dateTrigger: string = '@'
+  dateTrigger: string = '@',
+  priorities: readonly PriorityConfigItem[] = DEFAULT_PRIORITY_LEVELS
 ): ParsedDateRange {
   const [firstLine] = splitFirstLine(titleRaw);
-  const { dateSpans } = scanFirstLine(firstLine, dateTrigger);
+  const { dateSpans } = scanFirstLine(firstLine, dateTrigger, priorities);
   if (!dateSpans.length) return { startDateStr: null, dueDateStr: null };
   return parseDateRangeString(dateSpans[0].value);
 }
@@ -689,31 +813,34 @@ export function extractDateRangeFromRawTitle(
 export function setPriorityInRawTitle(
   titleRaw: string,
   priority: PriorityLevel | null,
-  dateTrigger: string = '@'
+  dateTrigger: string = '@',
+  priorities: readonly PriorityConfigItem[] = DEFAULT_PRIORITY_LEVELS
 ): string {
   const [firstLine, rest] = splitFirstLine(titleRaw);
   const { prioritySpans, dateSpans, blockIdStart, firstTrailingTagStart } = scanFirstLine(
     firstLine,
-    dateTrigger
+    dateTrigger,
+    priorities
   );
 
+  const canonicalPriority = priority ? normalizePriority(priority, priorities) || sanitizePriorityId(priority) : null;
   let nextFirstLine: string;
 
-  if (!priority) {
+  if (!canonicalPriority) {
     nextFirstLine = removeSpans(firstLine, prioritySpans);
   } else if (prioritySpans.length > 0) {
     // Replace first priority span in place and remove any duplicates
     const [first, ...duplicates] = prioritySpans;
     const withoutDupes = removeSpans(firstLine, duplicates);
     nextFirstLine =
-      withoutDupes.slice(0, first.start) + `#${priority}` + withoutDupes.slice(first.end);
+      withoutDupes.slice(0, first.start) + `#${canonicalPriority}` + withoutDupes.slice(first.end);
   } else {
     // Insert right before date token, or before trailing ordinary tags, or before blockId
     const insertIdx =
       dateSpans.length > 0
         ? dateSpans[0].start
         : Math.min(firstTrailingTagStart, blockIdStart);
-    nextFirstLine = insertTokenAt(firstLine, insertIdx, `#${priority}`);
+    nextFirstLine = insertTokenAt(firstLine, insertIdx, `#${canonicalPriority}`);
   }
 
   return nextFirstLine + rest;
@@ -723,12 +850,14 @@ export function setDateRangeInRawTitle(
   titleRaw: string,
   startDateStr: string | null,
   dueDateStr: string | null,
-  dateTrigger: string = '@'
+  dateTrigger: string = '@',
+  priorities: readonly PriorityConfigItem[] = DEFAULT_PRIORITY_LEVELS
 ): string {
   const [firstLine, rest] = splitFirstLine(titleRaw);
   const { prioritySpans, dateSpans, blockIdStart, firstTrailingTagStart } = scanFirstLine(
     firstLine,
-    dateTrigger
+    dateTrigger,
+    priorities
   );
 
   const formatted = formatDateRangeToken(startDateStr, dueDateStr, dateTrigger);
@@ -753,23 +882,27 @@ export function setDateRangeInRawTitle(
   return nextFirstLine + rest;
 }
 
-export function normalizeOrdinaryTag(raw: string | null | undefined): string | null {
+export function normalizeOrdinaryTag(
+  raw: string | null | undefined,
+  priorities: readonly PriorityConfigItem[] = DEFAULT_PRIORITY_LEVELS
+): string | null {
   if (!raw) return null;
   const cleaned = raw
     .trim()
     .replace(/^#+/, '')
     .replace(/[\u2000-\u206F\u2E00-\u2E7F'!"#$%&()*+,.:;<=>?@^`{|}~[\]\\\s\n\r]/g, '');
   if (!cleaned) return null;
-  if (isPriorityTag(cleaned)) return null;
+  if (isPriorityTag(cleaned, priorities)) return null;
   return `#${cleaned}`;
 }
 
 export function extractOrdinaryTagsFromRawTitle(
   titleRaw: string,
-  dateTrigger: string = '@'
+  dateTrigger: string = '@',
+  priorities: readonly PriorityConfigItem[] = DEFAULT_PRIORITY_LEVELS
 ): string[] {
   const [firstLine] = splitFirstLine(titleRaw);
-  const { tagSpans } = scanFirstLine(firstLine, dateTrigger);
+  const { tagSpans } = scanFirstLine(firstLine, dateTrigger, priorities);
   const seen = new Set<string>();
   const result: string[] = [];
   for (const span of tagSpans) {
@@ -785,13 +918,14 @@ export function extractOrdinaryTagsFromRawTitle(
 export function addTagToRawTitle(
   titleRaw: string,
   rawTag: string,
-  dateTrigger: string = '@'
+  dateTrigger: string = '@',
+  priorities: readonly PriorityConfigItem[] = DEFAULT_PRIORITY_LEVELS
 ): string {
-  const tag = normalizeOrdinaryTag(rawTag);
+  const tag = normalizeOrdinaryTag(rawTag, priorities);
   if (!tag) return titleRaw;
 
   const [firstLine, rest] = splitFirstLine(titleRaw);
-  const { tagSpans, blockIdStart } = scanFirstLine(firstLine, dateTrigger);
+  const { tagSpans, blockIdStart } = scanFirstLine(firstLine, dateTrigger, priorities);
   const lower = tag.toLocaleLowerCase();
   if (tagSpans.some((s) => s.value.toLocaleLowerCase() === lower)) {
     return titleRaw;
@@ -804,13 +938,14 @@ export function addTagToRawTitle(
 export function removeTagFromRawTitle(
   titleRaw: string,
   rawTag: string,
-  dateTrigger: string = '@'
+  dateTrigger: string = '@',
+  priorities: readonly PriorityConfigItem[] = DEFAULT_PRIORITY_LEVELS
 ): string {
-  const tag = normalizeOrdinaryTag(rawTag);
+  const tag = normalizeOrdinaryTag(rawTag, priorities);
   if (!tag) return titleRaw;
 
   const [firstLine, rest] = splitFirstLine(titleRaw);
-  const { tagSpans } = scanFirstLine(firstLine, dateTrigger);
+  const { tagSpans } = scanFirstLine(firstLine, dateTrigger, priorities);
   const lower = tag.toLocaleLowerCase();
   const toRemove = tagSpans.filter((s) => s.value.toLocaleLowerCase() === lower);
   if (!toRemove.length) return titleRaw;
@@ -821,12 +956,13 @@ export function removeTagFromRawTitle(
 export function setTagsInRawTitle(
   titleRaw: string,
   nextTags: string[],
-  dateTrigger: string = '@'
+  dateTrigger: string = '@',
+  priorities: readonly PriorityConfigItem[] = DEFAULT_PRIORITY_LEVELS
 ): string {
   const normalizedTarget: string[] = [];
   const targetLowerSet = new Set<string>();
   for (const raw of nextTags) {
-    const norm = normalizeOrdinaryTag(raw);
+    const norm = normalizeOrdinaryTag(raw, priorities);
     if (!norm) continue;
     const lower = norm.toLocaleLowerCase();
     if (!targetLowerSet.has(lower)) {
@@ -836,7 +972,7 @@ export function setTagsInRawTitle(
   }
 
   const [firstLine, rest] = splitFirstLine(titleRaw);
-  const { tagSpans } = scanFirstLine(firstLine, dateTrigger);
+  const { tagSpans } = scanFirstLine(firstLine, dateTrigger, priorities);
 
   // Remove tags no longer desired
   const toRemove = tagSpans.filter((s) => !targetLowerSet.has(s.value.toLocaleLowerCase()));
@@ -844,7 +980,7 @@ export function setTagsInRawTitle(
 
   // Append newly added tags
   for (const tag of normalizedTarget) {
-    current = addTagToRawTitle(current, tag, dateTrigger);
+    current = addTagToRawTitle(current, tag, dateTrigger, priorities);
   }
 
   return current;
@@ -853,19 +989,21 @@ export function setTagsInRawTitle(
 export function stripStructuredMetadataFromFirstLine(
   titleRaw: string,
   dateTrigger: string = '@',
-  stripTags: boolean = false
+  stripTags: boolean = false,
+  priorities: readonly PriorityConfigItem[] = DEFAULT_PRIORITY_LEVELS
 ): string {
   const [firstLine] = splitFirstLine(titleRaw);
-  const { prioritySpans, dateSpans, tagSpans } = scanFirstLine(firstLine, dateTrigger);
+  const { prioritySpans, dateSpans, tagSpans } = scanFirstLine(firstLine, dateTrigger, priorities);
   const spans = stripTags ? [...prioritySpans, ...dateSpans, ...tagSpans] : [...prioritySpans, ...dateSpans];
   return removeSpans(firstLine, spans).replace(/\s+\^[a-zA-Z0-9-]+$/, '').trim();
 }
 
 export function stripAllMetadataForDisplay(
   titleRaw: string,
-  dateTrigger: string = '@'
+  dateTrigger: string = '@',
+  priorities: readonly PriorityConfigItem[] = DEFAULT_PRIORITY_LEVELS
 ): string {
-  const stripped = stripStructuredMetadataFromFirstLine(titleRaw, dateTrigger, true);
+  const stripped = stripStructuredMetadataFromFirstLine(titleRaw, dateTrigger, true, priorities);
   return stripped
     .replace(/!?\[\[([^\]|]+)\|([^\]]+)\]\]/g, '$2')
     .replace(/!?\[\[([^\]]+)\]\]/g, '$1')
@@ -878,15 +1016,16 @@ export function stripAllMetadataForDisplay(
 export function updateTaskRawTitle(
   titleRaw: string,
   updates: TaskMetadataUpdate,
-  dateTrigger: string = '@'
+  dateTrigger: string = '@',
+  priorities: readonly PriorityConfigItem[] = DEFAULT_PRIORITY_LEVELS
 ): string {
   let result = titleRaw;
 
   if (updates.titleFirstLine !== undefined) {
     const [firstLine, rest] = splitFirstLine(titleRaw);
-    const existingPriority = extractPriorityFromRawTitle(firstLine, dateTrigger);
-    const existingDates = extractDateRangeFromRawTitle(firstLine, dateTrigger);
-    const existingTags = extractOrdinaryTagsFromRawTitle(firstLine, dateTrigger);
+    const existingPriority = extractPriorityFromRawTitle(firstLine, dateTrigger, priorities);
+    const existingDates = extractDateRangeFromRawTitle(firstLine, dateTrigger, priorities);
+    const existingTags = extractOrdinaryTagsFromRawTitle(firstLine, dateTrigger, priorities);
     const blockIdMatch = firstLine.match(/(\s+\^[a-zA-Z0-9-]+)$/);
     const blockIdSuffix = blockIdMatch ? blockIdMatch[1] : '';
 
@@ -902,33 +1041,36 @@ export function updateTaskRawTitle(
     const nextDue =
       updates.dueDateStr !== undefined ? updates.dueDateStr : existingDates.dueDateStr;
 
-    rebuilt = setPriorityInRawTitle(rebuilt, nextPriority, dateTrigger);
-    rebuilt = setDateRangeInRawTitle(rebuilt, nextStart, nextDue, dateTrigger);
+    rebuilt = setPriorityInRawTitle(rebuilt, nextPriority, dateTrigger, priorities);
+    rebuilt = setDateRangeInRawTitle(rebuilt, nextStart, nextDue, dateTrigger, priorities);
 
     if (updates.tags !== undefined) {
-      rebuilt = setTagsInRawTitle(rebuilt, updates.tags, dateTrigger);
-    } else if (existingTags.length > 0 && extractOrdinaryTagsFromRawTitle(rebuilt, dateTrigger).length === 0) {
+      rebuilt = setTagsInRawTitle(rebuilt, updates.tags, dateTrigger, priorities);
+    } else if (
+      existingTags.length > 0 &&
+      extractOrdinaryTagsFromRawTitle(rebuilt, dateTrigger, priorities).length === 0
+    ) {
       // Preserve existing tags if caller stripped them before editing
-      rebuilt = setTagsInRawTitle(rebuilt, existingTags, dateTrigger);
+      rebuilt = setTagsInRawTitle(rebuilt, existingTags, dateTrigger, priorities);
     }
 
     return rebuilt + rest;
   }
 
   if (updates.priority !== undefined) {
-    result = setPriorityInRawTitle(result, updates.priority, dateTrigger);
+    result = setPriorityInRawTitle(result, updates.priority, dateTrigger, priorities);
   }
 
   if (updates.startDateStr !== undefined || updates.dueDateStr !== undefined) {
-    const existing = extractDateRangeFromRawTitle(result, dateTrigger);
+    const existing = extractDateRangeFromRawTitle(result, dateTrigger, priorities);
     const nextStart =
       updates.startDateStr !== undefined ? updates.startDateStr : existing.startDateStr;
     const nextDue = updates.dueDateStr !== undefined ? updates.dueDateStr : existing.dueDateStr;
-    result = setDateRangeInRawTitle(result, nextStart, nextDue, dateTrigger);
+    result = setDateRangeInRawTitle(result, nextStart, nextDue, dateTrigger, priorities);
   }
 
   if (updates.tags !== undefined) {
-    result = setTagsInRawTitle(result, updates.tags, dateTrigger);
+    result = setTagsInRawTitle(result, updates.tags, dateTrigger, priorities);
   }
 
   return result;

@@ -11,9 +11,9 @@ import {
 } from 'preact/compat';
 import { StateManager } from 'src/StateManager';
 import {
-  SWIMLANE_ROWS,
   SwimlaneRowDef,
   SwimlaneRowKey,
+  buildSwimlaneRows,
   computeSwimlaneDropIndex,
   getRowKeyForPriority,
   isNoOpSwimlaneMove,
@@ -39,14 +39,6 @@ import { Board, EditState, EditingState, Item } from '../types';
 
 const ZOOM_LEVELS = [0.8, 0.9, 1, 1.1] as const;
 const DRAG_THRESHOLD_PX = 5;
-
-const ROW_BY_KEY: Record<SwimlaneRowKey, SwimlaneRowDef> = SWIMLANE_ROWS.reduce(
-  (acc, row) => {
-    acc[row.key] = row;
-    return acc;
-  },
-  {} as Record<SwimlaneRowKey, SwimlaneRowDef>
-);
 
 interface DragPayload {
   itemId: string;
@@ -155,7 +147,13 @@ const SwimlaneCard = memo(function SwimlaneCard({
         return;
       }
       const cardEl = e.currentTarget as HTMLElement;
-      const previewText = stripStructuredMetadataFromFirstLine(item.data.titleRaw) || item.data.titleRaw;
+      const previewText =
+        stripStructuredMetadataFromFirstLine(
+          item.data.titleRaw,
+          undefined,
+          false,
+          stateManager.getPriorityLevels()
+        ) || item.data.titleRaw;
       onCardPointerDown(
         {
           itemId: item.id,
@@ -317,23 +315,30 @@ export const SwimlaneBoard = memo(function SwimlaneBoard({
   collapsedRowsRef.current = collapsedRows;
 
   const lanes = boardData.children;
+  const prioritySetting = stateManager.useSetting('priority-levels');
+  const priorityLevels = useMemo(
+    () => stateManager.getPriorityLevels(),
+    [stateManager, prioritySetting]
+  );
+  const swimlaneRows = useMemo(() => buildSwimlaneRows(priorityLevels), [priorityLevels]);
+  const rowByKey = useMemo(() => {
+    const map: Record<SwimlaneRowKey, SwimlaneRowDef> = {};
+    swimlaneRows.forEach((row) => {
+      map[row.key] = row;
+    });
+    return map;
+  }, [swimlaneRows]);
+  const rowByKeyRef = useRef(rowByKey);
+  rowByKeyRef.current = rowByKey;
 
   // Build matrix: matrix[rowKey][laneIndex] -> CellEntry[]
   const { matrix, rowCounts, laneCounts } = useMemo(() => {
-    const nextMatrix: Record<SwimlaneRowKey, CellEntry[][]> = {
-      P0: lanes.map<CellEntry[]>(() => []),
-      P1: lanes.map<CellEntry[]>(() => []),
-      P2: lanes.map<CellEntry[]>(() => []),
-      P3: lanes.map<CellEntry[]>(() => []),
-      NONE: lanes.map<CellEntry[]>(() => []),
-    };
-    const nextRowCounts: Record<SwimlaneRowKey, number> = {
-      P0: 0,
-      P1: 0,
-      P2: 0,
-      P3: 0,
-      NONE: 0,
-    };
+    const nextMatrix: Record<SwimlaneRowKey, CellEntry[][]> = {};
+    const nextRowCounts: Record<SwimlaneRowKey, number> = {};
+    swimlaneRows.forEach((row) => {
+      nextMatrix[row.key] = lanes.map<CellEntry[]>(() => []);
+      nextRowCounts[row.key] = 0;
+    });
     const nextLaneCounts: number[] = lanes.map(() => 0);
 
     lanes.forEach((lane, laneIdx) => {
@@ -341,9 +346,11 @@ export const SwimlaneBoard = memo(function SwimlaneBoard({
         if (search?.isFiltering && !search.items.has(item)) {
           return;
         }
-        const rowKey = getRowKeyForPriority(item.data.metadata.priority);
-        nextMatrix[rowKey][laneIdx].push({ item, laneItemIndex: itemIdx });
-        nextRowCounts[rowKey]++;
+        const rowKey = getRowKeyForPriority(item.data.metadata.priority, priorityLevels);
+        const bucket = nextMatrix[rowKey] || nextMatrix.NONE;
+        const resolvedKey = nextMatrix[rowKey] ? rowKey : 'NONE';
+        bucket[laneIdx].push({ item, laneItemIndex: itemIdx });
+        nextRowCounts[resolvedKey]++;
         nextLaneCounts[laneIdx]++;
       });
     });
@@ -353,7 +360,7 @@ export const SwimlaneBoard = memo(function SwimlaneBoard({
       rowCounts: nextRowCounts,
       laneCounts: nextLaneCounts,
     };
-  }, [lanes, search]);
+  }, [lanes, search, swimlaneRows, priorityLevels]);
 
   const lanesRef = useRef(lanes);
   lanesRef.current = lanes;
@@ -499,7 +506,7 @@ export const SwimlaneBoard = memo(function SwimlaneBoard({
         const currentLanes = lanesRef.current;
         const currentMatrix = matrixRef.current;
         const destLane = currentLanes[target.laneIndex];
-        const targetRow = ROW_BY_KEY[target.rowKey];
+        const targetRow = rowByKeyRef.current[target.rowKey];
         if (!destLane || !targetRow) return;
 
         const cellEntries = currentMatrix[target.rowKey]?.[target.laneIndex] || [];
@@ -557,14 +564,14 @@ export const SwimlaneBoard = memo(function SwimlaneBoard({
   const isDraggingAny = activeDrag !== null;
 
   const visibleRows = useMemo(() => {
-    return SWIMLANE_ROWS.filter((row) => {
+    return swimlaneRows.filter((row) => {
       const isEmpty = rowCounts[row.key] === 0;
       if (hideEmptySwimlanes && isEmpty && !isDraggingAny) {
         return false;
       }
       return true;
     });
-  }, [rowCounts, hideEmptySwimlanes, isDraggingAny]);
+  }, [swimlaneRows, rowCounts, hideEmptySwimlanes, isDraggingAny]);
 
   const gridStyle = useMemo(
     () => ({
@@ -679,7 +686,7 @@ export const SwimlaneBoard = memo(function SwimlaneBoard({
                           </span>
                           <span className="kp-sl-row-count">{count}</span>
                         </div>
-                        {!isSlimRow && row.key !== 'NONE' && (
+                        {!isSlimRow && row.key !== 'NONE' && rowLabel && (
                           <span className="kp-sl-row-subtitle">{rowLabel}</span>
                         )}
                       </div>

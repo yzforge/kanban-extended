@@ -8,10 +8,10 @@ import {
   sortTaskRows,
 } from 'src/helpers/tableAndTimeline';
 import {
-  PRIORITY_LEVELS,
   PriorityLevel,
   getDateUrgency,
   getDefaultPresetTags,
+  getPriorityToneClass,
   getSemanticStatusTone,
   getSemanticTagTone,
   mergeBoardAndPresetTags,
@@ -65,6 +65,11 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
 
   const lanes = boardData.children;
   const dateTrigger = (stateManager.getSetting('date-trigger') as string) || defaultDateTrigger;
+  const prioritySetting = stateManager.useSetting('priority-levels');
+  const priorityLevels = useMemo(
+    () => stateManager.getPriorityLevels(),
+    [stateManager, prioritySetting]
+  );
 
   const presetTags = (stateManager.useSetting('preset-tags') as string[] | undefined) || [
     ...getDefaultPresetTags(getLocaleCode()),
@@ -72,8 +77,8 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
 
   const boardTags = useMemo(() => {
     const sortedBoard = collectBoardTagCounts(boardData).map(([tag]) => tag);
-    return mergeBoardAndPresetTags(sortedBoard, presetTags);
-  }, [boardData, presetTags]);
+    return mergeBoardAndPresetTags(sortedBoard, presetTags, priorityLevels);
+  }, [boardData, presetTags, priorityLevels]);
 
   const handleHeaderSort = useCallback(
     (field: TableSortField) => {
@@ -103,7 +108,12 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
           laneItemIndex,
           laneTitle: lane.data.title,
           shouldMarkItemsComplete: !!lane.data.shouldMarkItemsComplete,
-          title: stripStructuredMetadataFromFirstLine(item.data.titleRaw, dateTrigger),
+          title: stripStructuredMetadataFromFirstLine(
+            item.data.titleRaw,
+            dateTrigger,
+            false,
+            priorityLevels
+          ),
           priority: item.data.metadata.priority ?? null,
           startDateStr: item.data.metadata.startDateStr ?? null,
           dueDateStr: item.data.metadata.dueDateStr ?? null,
@@ -111,8 +121,8 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
       });
     });
 
-    return sortTaskRows(flat, sortField, sortDir);
-  }, [lanes, search, dateTrigger, sortField, sortDir]);
+    return sortTaskRows(flat, sortField, sortDir, priorityLevels);
+  }, [lanes, search, dateTrigger, sortField, sortDir, priorityLevels]);
 
   const handleQuickAddSubmit = useCallback(
     (e?: Event) => {
@@ -135,7 +145,8 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
           startDateStr: start,
           dueDateStr: due,
         },
-        dateTrigger
+        dateTrigger,
+        priorityLevels
       );
 
       const completed = !!lanes[safeLaneIdx]?.data.shouldMarkItemsComplete;
@@ -146,7 +157,17 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
       setNewDueDate('');
       setDateWarning('');
     },
-    [newTitle, lanes, newLaneIdx, newStartDate, newDueDate, newPriority, dateTrigger, onCreateTask]
+    [
+      newTitle,
+      lanes,
+      newLaneIdx,
+      newStartDate,
+      newDueDate,
+      newPriority,
+      dateTrigger,
+      priorityLevels,
+      onCreateTask,
+    ]
   );
 
   const handleStartDateChange = useCallback(
@@ -227,9 +248,9 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
           onChange={(e) => setNewPriority((e.target as HTMLSelectElement).value as PriorityLevel | '')}
         >
           <option value="">{bi('未分级', 'Ungraded')}</option>
-          {PRIORITY_LEVELS.map((p) => (
-            <option key={p} value={p}>
-              {p}
+          {priorityLevels.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.id}
             </option>
           ))}
         </select>
@@ -322,9 +343,7 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
               rows.map((row) => {
                 const path = [row.laneIndex, row.laneItemIndex];
                 const urgency = getDateUrgency(row.dueDateStr, row.item.data.checked);
-                const priorityClass = row.priority
-                  ? `is-priority-${row.priority.toLowerCase()}`
-                  : 'is-priority-none';
+                const priorityClass = getPriorityToneClass(row.priority, priorityLevels);
                 const statusToneClass = `kp-status-tone-${getSemanticStatusTone(row.laneTitle)}`;
                 const hasLinkedNote = !!getLinkedTaskNote(stateManager, row.item);
 
@@ -443,9 +462,9 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
                         }}
                       >
                         <option value="">{bi('未分级', 'Ungraded')}</option>
-                        {PRIORITY_LEVELS.map((p) => (
-                          <option key={p} value={p}>
-                            {p}
+                        {priorityLevels.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.id}
                           </option>
                         ))}
                       </select>
@@ -546,7 +565,7 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
                               onKeyDown={(e) => {
                                 if (e.key === 'Enter') {
                                   e.preventDefault();
-                                  const norm = normalizeOrdinaryTag(inlineTagDraft);
+                                  const norm = normalizeOrdinaryTag(inlineTagDraft, priorityLevels);
                                   if (norm) {
                                     const current = row.item.data.metadata.tags || [];
                                     stateManager.updateItemMetadata(path, {

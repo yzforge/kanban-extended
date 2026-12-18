@@ -100,11 +100,17 @@ export interface ErrorReport {
   stack: string;
 }
 
+export interface ProjectNote {
+  id: string;
+  content: string;
+}
+
 export interface BoardData {
   isSearching: boolean;
   settings: KanbanSettings;
   frontmatter: Record<string, number | string | Array<number | string>>;
   archive: Item[];
+  notes: ProjectNote[];
   errors: ErrorReport[];
 }
 

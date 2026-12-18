@@ -32,9 +32,14 @@ Built as an actively maintained derivative of [`obsidian-kanban`](https://github
   - Disable the plugin at any time and your file stays a clean, readable Markdown checklist.
 - **Four Synchronized Views on the Same File**
   - **Board**: Modern card pills (priority, date range, semantic tags), quick-edit modal, drag-and-drop cards/columns, and automatic checkbox sync when moving tasks into or out of Done.
-  - **2D Priority Swimlanes (`Status × Priority`)**: Compact matrix with `P0` / `P1` / `P2` / `P3` / `Ungraded` rows, collapsible/hidden empty rows (auto-expanding while dragging), smooth Pointer Events 2D drag-and-drop, and optional canvas zoom (`80%–110%`).
+  - **2D Priority Swimlanes (`Status × Priority`)**: Compact matrix with customizable priority rows (default `P0` / `P1` / `P2` / `P3` / `Ungraded`), collapsible/hidden empty rows (auto-expanding while dragging), smooth Pointer Events 2D drag-and-drop, and optional canvas zoom (`80%–110%`).
   - **Table View**: Inline editing for completion, status, priority, start/due dates, and tags, multi-column sorting (priority, due date, status, title), plus a top quick-add bar.
   - **Lite Timeline**: Zero-bloat Day/Week Gantt-like timeline for dated tasks only — drag bars to shift dates, drag edges to resize start/due dates, with undated tasks tucked into a collapsible drawer so small chores are never forced onto a schedule.
+- **Project Notes Drawer (`Notes`)**
+  - Capture technical memos, design decisions, and scratchpad ideas in a right-hand slide-over drawer stored cleanly in the same `.md` file under `***` → `## Notes` as plain bullet items (excluded from task progress, swimlanes, table, and timeline).
+  - Supports inline editing, one-click **Convert to Task** into any status list, and a column menu action **Move cards to project notes** to migrate existing idea columns in one click.
+- **Customizable Priority System**
+  - Configure 1–8 custom priority levels globally or per-board in Settings — switch between one-click presets (`P0–P3`, `High/Medium/Low`, `高/中/低`) or define your own tag names, subtitles, order, and semantic theme-safe colors.
 - **Progress Overview & Instant Filtering**
   - Top toolbar displays completion progress (`Done / Total`, progress bar), due-soon (`≤ 2 days`) and overdue counters, live keyword search, priority filters, and multi-select tag filters.
 - **On-Demand Task Detail Notes (`.md`)**
@@ -54,10 +59,11 @@ Kanban Extended uses clean, human-readable extensions on top of standard `obsidi
 | --- | --- | --- |
 | Status | `## Heading` | Standard Kanban column heading |
 | Completion | `- [ ]` / `- [x]` | Standard Markdown task checkbox |
-| Priority | `#P0` / `#P1` / `#P2` / `#P3` | Case-insensitive when parsing; normalized to uppercase; omit for Ungraded |
+| Priority | `#P0` / `#P1` / `#P2` / `#P3` (customizable) | Configurable tag names & count (1–8 levels); case-insensitive when parsing; omit for Ungraded |
 | Due date only | `@{YYYY-MM-DD}` | 100% compatible with original `obsidian-kanban` |
 | Start & due range | `@{YYYY-MM-DD..YYYY-MM-DD}` | Optional date range for Timeline & Table views |
 | Tags | `#backend`, `#bug`, `#docs`, etc. | Rendered as semantic color pills |
+| Project Notes | `***` followed by `## Notes` + `- memo` | Stored in the same file as plain bullets; shown in the Notes drawer and excluded from task counts |
 
 ### Example `.md` File
 
@@ -65,10 +71,6 @@ Kanban Extended uses clean, human-readable extensions on top of standard `obsidi
 ---
 kanban-plugin: board
 ---
-
-## Ideas
-
-- [ ] Explore local small LLM for offline summarization #P3 #docs
 
 ## Todo
 
@@ -84,6 +86,13 @@ kanban-plugin: board
 ## Done
 
 - [x] Initialize repository & CI setup #P0 @{2026-12-10..2026-12-12} #deploy
+
+***
+
+## Notes
+
+- Remember to run `chmod -R a+rX` when mounting model weights across containers
+- First release uses JSONL dataset format; CSV/Parquet can follow later
 
 %% kanban:settings
 ```json

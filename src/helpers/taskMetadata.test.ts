@@ -4,6 +4,8 @@ import { describe, it } from 'node:test';
 import {
   DEFAULT_PRESET_TAGS,
   DEFAULT_PRESET_TAGS_EN,
+  SIMPLE_PRIORITY_LEVELS_EN,
+  SIMPLE_PRIORITY_LEVELS_ZH,
   addTagToRawTitle,
   buildDefaultTaskNoteContent,
   computeBoardProgress,
@@ -16,6 +18,7 @@ import {
   formatDateRangeToken,
   getDateUrgency,
   getDefaultPresetTags,
+  getPriorityToneClass,
   getSemanticStatusTone,
   getSemanticTagTone,
   isCompletedLane,
@@ -28,6 +31,7 @@ import {
   parseDateRangeString,
   parsePresetTagsInput,
   removeTagFromRawTitle,
+  sanitizePriorityConfig,
   sanitizeTaskNoteFileName,
   setDateRangeInRawTitle,
   setPriorityInRawTitle,
@@ -377,5 +381,46 @@ describe('status tones & task detail note helpers', () => {
     const enNoDoing = [{ title: 'Backlog' }, { title: 'Todo' }, { title: 'Done' }];
     assert.equal(findCompletedLaneIndex(enNoDoing), 2);
     assert.equal(findReopenLaneIndex(enNoDoing, 2), 1);
+  });
+
+  it('supports customizable priority schemes (Chinese 3-level, English 3-level, and custom N-level)', () => {
+    // Chinese 3-level: 高 / 中 / 低
+    const zhTask = '优化向量检索延迟 #高 @{2026-12-20} #后端';
+    assert.equal(
+      extractPriorityFromRawTitle(zhTask, '@', SIMPLE_PRIORITY_LEVELS_ZH),
+      '高'
+    );
+    assert.deepEqual(
+      extractOrdinaryTagsFromRawTitle(zhTask, '@', SIMPLE_PRIORITY_LEVELS_ZH),
+      ['#后端']
+    );
+    assert.equal(
+      setPriorityInRawTitle(zhTask, '低', '@', SIMPLE_PRIORITY_LEVELS_ZH),
+      '优化向量检索延迟 #低 @{2026-12-20} #后端'
+    );
+    assert.equal(getPriorityToneClass('高', SIMPLE_PRIORITY_LEVELS_ZH), 'kp-tone-red');
+    assert.equal(getPriorityToneClass('低', SIMPLE_PRIORITY_LEVELS_ZH), 'kp-tone-blue');
+
+    // English 3-level case-insensitive normalization
+    const enTask = 'Ship v1.1 release #medium #docs';
+    assert.equal(
+      extractPriorityFromRawTitle(enTask, '@', SIMPLE_PRIORITY_LEVELS_EN),
+      'Medium'
+    );
+    assert.equal(
+      setPriorityInRawTitle(enTask, 'High', '@', SIMPLE_PRIORITY_LEVELS_EN),
+      'Ship v1.1 release #High #docs'
+    );
+
+    // Config sanitizer deduplicates, trims #, and enforces valid colors
+    const custom = sanitizePriorityConfig([
+      { id: '#S', label: 'Top', color: 'purple' },
+      { id: 's', label: 'Duplicate', color: 'red' },
+      { id: 'A', label: 'Second', color: 'green' },
+      { id: '   ', label: 'Empty', color: 'blue' },
+    ]);
+    assert.equal(custom.length, 2);
+    assert.deepEqual(custom[0], { id: 'S', label: 'Top', color: 'purple' });
+    assert.deepEqual(custom[1], { id: 'A', label: 'Second', color: 'green' });
   });
 });

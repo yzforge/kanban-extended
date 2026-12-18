@@ -99,7 +99,13 @@ export async function createOrOpenTaskDetailNote(params: {
 
   const locale = getLocaleCode();
   const dateTrigger = (stateManager.getSetting('date-trigger') as string) || defaultDateTrigger;
-  const cleanFileName = sanitizeTaskNoteFileName(item.data.titleRaw, dateTrigger, locale);
+  const priorityLevels = stateManager.getPriorityLevels();
+  const cleanFileName = sanitizeTaskNoteFileName(
+    item.data.titleRaw,
+    dateTrigger,
+    locale,
+    priorityLevels
+  );
 
   // 2. Resolve target folder: sibling subfolder under current board folder by default
   const rawSubfolder = stateManager.getSetting('task-note-subfolder');
@@ -184,7 +190,12 @@ export async function createOrOpenTaskDetailNote(params: {
     undefined,
     cleanFileName
   );
-  const nextTitleRaw = linkTaskTitleInRawTitle(item.data.titleRaw, markdownLink, dateTrigger);
+  const nextTitleRaw = linkTaskTitleInRawTitle(
+    item.data.titleRaw,
+    markdownLink,
+    dateTrigger,
+    priorityLevels
+  );
   boardModifiers.updateItem(path, stateManager.updateItemContent(item, nextTitleRaw));
 
   return targetFile;

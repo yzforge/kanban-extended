@@ -23,9 +23,7 @@ export interface BaseFormat {
 export const completeString = `**${t('Complete')}**`;
 export const archiveString = '***';
 export function getBasicFrontmatter(): string {
-  const lanes = isChineseLocale()
-    ? ['想法', '待办', '进行中', '已完成']
-    : ['Ideas', 'Todo', 'In Progress', 'Done'];
+  const lanes = isChineseLocale() ? ['待办', '进行中', '已完成'] : ['Todo', 'In Progress', 'Done'];
   const lines = ['---', `${frontmatterKey}: board`, '---', ''];
   for (const name of lanes) {
     lines.push(`## ${name}`, '');
@@ -252,6 +250,7 @@ export function shouldRefreshBoard(oldSettings: KanbanSettings, newSettings: Kan
 
   const toCompare: Array<keyof KanbanSettings> = [
     'metadata-keys',
+    'priority-levels',
     'date-trigger',
     'time-trigger',
     'link-date-to-daily-note',

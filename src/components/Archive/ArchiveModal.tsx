@@ -3,6 +3,7 @@ import { memo, useEffect, useMemo, useState } from 'preact/compat';
 import { StateManager } from 'src/StateManager';
 import {
   formatDateBadgeText,
+  getPriorityToneClass,
   getSemanticTagTone,
   stripAllMetadataForDisplay,
 } from 'src/helpers/taskMetadata';
@@ -26,6 +27,7 @@ export const ArchiveModal = memo(function ArchiveModal({
   const lanes = boardData.children;
   const archive = boardData.data.archive || [];
   const dateTrigger = (stateManager.getSetting('date-trigger') as string) || defaultDateTrigger;
+  const priorityLevels = stateManager.getPriorityLevels();
 
   const defaultLaneIndex = useMemo(() => {
     if (!lanes.length) return 0;
@@ -146,7 +148,8 @@ export const ArchiveModal = memo(function ArchiveModal({
           ) : (
             archive.map((item, idx) => {
               const titleText =
-                stripAllMetadataForDisplay(item.data.titleRaw, dateTrigger) || item.data.titleRaw;
+                stripAllMetadataForDisplay(item.data.titleRaw, dateTrigger, priorityLevels) ||
+                item.data.titleRaw;
               const priority = item.data.metadata.priority;
               const dateText = formatDateBadgeText(
                 item.data.metadata.startDateStr,
@@ -167,7 +170,7 @@ export const ArchiveModal = memo(function ArchiveModal({
                             className={classcat([
                               'kp-pill',
                               'kp-priority-pill',
-                              `is-priority-${priority.toLowerCase()}`,
+                              getPriorityToneClass(priority, priorityLevels),
                             ])}
                           >
                             {priority}

@@ -4,16 +4,22 @@ import { useEffect, useState } from 'preact/compat';
 
 import { KanbanView } from './KanbanView';
 import { KanbanSettings, SettingRetrievers } from './Settings';
-import { getDefaultDateFormat, getDefaultTimeFormat } from './components/helpers';
+import {
+  generateInstanceId,
+  getDefaultDateFormat,
+  getDefaultTimeFormat,
+} from './components/helpers';
 import { Board, BoardTemplate, Item } from './components/types';
 import { Path } from './dnd/types';
 import { getEntityFromPath, moveEntity, updateParentEntity } from './dnd/util/data';
 import {
+  PriorityConfigItem,
   PriorityLevel,
   findCompletedLaneIndex,
   findReopenLaneIndex,
   getDefaultPresetTags,
   isCompletedLane,
+  sanitizePriorityConfig,
   setPriorityInRawTitle,
   unlinkTaskTitleInRawTitle,
   updateTaskRawTitle,
@@ -249,6 +255,10 @@ export class StateManager {
       'hide-empty-swimlanes':
         this.getSettingRaw('hide-empty-swimlanes', suppliedSettings) ?? true,
       'timeline-scale': this.getSettingRaw('timeline-scale', suppliedSettings) || 'day',
+      'priority-levels': sanitizePriorityConfig(
+        this.getSettingRaw('priority-levels', suppliedSettings),
+        getLocaleCode()
+      ),
       'preset-tags': this.getSettingRaw('preset-tags', suppliedSettings) || [
         ...getDefaultPresetTags(getLocaleCode()),
       ],
@@ -285,6 +295,10 @@ export class StateManager {
       'tag-action': this.getSettingRaw('tag-action', suppliedSettings) ?? 'kanban',
     };
   }
+
+  getPriorityLevels = (): PriorityConfigItem[] => {
+    return sanitizePriorityConfig(this.getSetting('priority-levels'), getLocaleCode());
+  };
 
   getSetting = <K extends keyof KanbanSettings>(
     key: K,
@@ -335,6 +349,7 @@ export class StateManager {
       children: [],
       data: {
         archive: [],
+        notes: [],
         settings: { [frontmatterKey]: 'board' },
         frontmatter: {},
         isSearching: false,
@@ -479,6 +494,7 @@ export class StateManager {
     }
   ) {
     const dateTrigger = (this.getSetting('date-trigger') as string) || defaultDateTrigger;
+    const priorityLevels = this.getPriorityLevels();
     this.setState((board) => {
       const item = getEntityFromPath(board, path) as Item;
       if (!item) return board;
@@ -492,7 +508,8 @@ export class StateManager {
           dueDateStr: updates.dueDateStr,
           tags: updates.tags,
         },
-        dateTrigger
+        dateTrigger,
+        priorityLevels
       );
 
       let nextItem = item;
@@ -611,12 +628,18 @@ export class StateManager {
     targetPriority: PriorityLevel | null
   ) {
     const dateTrigger = (this.getSetting('date-trigger') as string) || defaultDateTrigger;
+    const priorityLevels = this.getPriorityLevels();
     this.setState((board) => {
       const item = getEntityFromPath(board, fromPath) as Item;
       const destLane = board.children[toLaneIndex];
       if (!item || !destLane) return board;
 
-      const nextTitleRaw = setPriorityInRawTitle(item.data.titleRaw, targetPriority, dateTrigger);
+      const nextTitleRaw = setPriorityInRawTitle(
+        item.data.titleRaw,
+        targetPriority,
+        dateTrigger,
+        priorityLevels
+      );
       let nextItem = this.updateItemContent(item, nextTitleRaw);
 
       const srcLane = board.children[fromPath[0]];
@@ -764,6 +787,7 @@ export class StateManager {
     };
 
     const dateTrigger = (this.getSetting('date-trigger') as string) || defaultDateTrigger;
+    const priorityLevels = this.getPriorityLevels();
     let hasChanges = false;
 
     const nextLanes = this.state.children.map((lane) => {
@@ -775,7 +799,11 @@ export class StateManager {
 
         if (!linkedMatch) return item;
 
-        const unlinkedRaw = unlinkTaskTitleInRawTitle(item.data.titleRaw, dateTrigger);
+        const unlinkedRaw = unlinkTaskTitleInRawTitle(
+          item.data.titleRaw,
+          dateTrigger,
+          priorityLevels
+        );
         if (unlinkedRaw === item.data.titleRaw) return item;
 
         laneChanged = true;
@@ -798,6 +826,111 @@ export class StateManager {
       return update(board, {
         children: {
           $set: nextLanes,
+        },
+      });
+    });
+  }
+
+  addProjectNote(content: string) {
+    const trimmed = content.trim();
+    if (!trimmed) return;
+    this.setState((board) => {
+      if (!board) return board;
+      const existing = board.data.notes || [];
+      return update(board, {
+        data: {
+          notes: {
+            $set: [{ id: generateInstanceId(), content: trimmed }, ...existing],
+          },
+        },
+      });
+    });
+  }
+
+  updateProjectNote(noteIndex: number, content: string) {
+    const trimmed = content.trim();
+    if (!trimmed) return;
+    this.setState((board) => {
+      if (!board || !board.data.notes?.[noteIndex]) return board;
+      return update(board, {
+        data: {
+          notes: {
+            [noteIndex]: {
+              content: { $set: trimmed },
+            },
+          },
+        },
+      });
+    });
+  }
+
+  deleteProjectNote(noteIndex: number) {
+    this.setState((board) => {
+      if (!board || !board.data.notes?.[noteIndex]) return board;
+      return update(board, {
+        data: {
+          notes: {
+            $splice: [[noteIndex, 1]],
+          },
+        },
+      });
+    });
+  }
+
+  convertProjectNoteToTask(noteIndex: number, targetLaneIndex: number) {
+    this.setState((board) => {
+      if (!board) return board;
+      const note = board.data.notes?.[noteIndex];
+      const destLane = board.children[targetLaneIndex];
+      if (!note || !destLane) return board;
+
+      const destIsDone = isCompletedLane(destLane.data.title, destLane.data.shouldMarkItemsComplete);
+      const checkChar = destIsDone ? getTaskStatusDone() : ' ';
+      const newTask = this.getNewItem(note.content, checkChar);
+
+      return update(board, {
+        data: {
+          notes: {
+            $splice: [[noteIndex, 1]],
+          },
+        },
+        children: {
+          [targetLaneIndex]: {
+            children: {
+              $push: [newTask],
+            },
+          },
+        },
+      });
+    });
+  }
+
+  moveLaneItemsToNotes(laneIndex: number) {
+    this.setState((board) => {
+      if (!board) return board;
+      const lane = board.children[laneIndex];
+      if (!lane || lane.children.length === 0) return board;
+
+      const migrated = lane.children
+        .map((item) => item.data.titleRaw.trim())
+        .filter(Boolean)
+        .map((content) => ({ id: generateInstanceId(), content }));
+
+      if (migrated.length === 0) return board;
+      const existing = board.data.notes || [];
+
+      return update(board, {
+        data: {
+          notes: {
+            $set: [...existing, ...migrated],
+          },
+        },
+        children: {
+          [laneIndex]: {
+            children: {
+              $set: [],
+            },
+          },
         },
       });
     });

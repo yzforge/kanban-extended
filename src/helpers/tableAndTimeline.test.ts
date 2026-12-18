@@ -80,6 +80,32 @@ describe('table sorting helper', () => {
       [0, 1, 1, 2]
     );
   });
+
+  it('sorts by custom priority levels accurately', () => {
+    const customPriorities = [
+      { id: '高', label: '紧急', color: 'red' as const },
+      { id: '中', label: '常规', color: 'blue' as const },
+      { id: '低', label: '延后', color: 'gray' as const },
+    ];
+    const customRows = [
+      { laneIndex: 0, laneItemIndex: 0, title: 'A', priority: '低', startDateStr: null, dueDateStr: null },
+      { laneIndex: 0, laneItemIndex: 1, title: 'B', priority: null, startDateStr: null, dueDateStr: null },
+      { laneIndex: 0, laneItemIndex: 2, title: 'C', priority: '高', startDateStr: null, dueDateStr: null },
+      { laneIndex: 0, laneItemIndex: 3, title: 'D', priority: '中', startDateStr: null, dueDateStr: null },
+    ];
+
+    const asc = sortTaskRows(customRows, 'priority', 'asc', customPriorities);
+    assert.deepEqual(
+      asc.map((r) => r.priority),
+      ['高', '中', '低', null]
+    );
+
+    const desc = sortTaskRows(customRows, 'priority', 'desc', customPriorities);
+    assert.deepEqual(
+      desc.map((r) => r.priority),
+      [null, '低', '中', '高']
+    );
+  });
 });
 
 describe('timeline range, bar geometry, and drag date math', () => {

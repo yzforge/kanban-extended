@@ -2,8 +2,7 @@ import classcat from 'classcat';
 import { RefObject, memo, useMemo } from 'preact/compat';
 import { KanbanExtendedViewMode } from 'src/Settings';
 import {
-  PRIORITY_LEVELS,
-  PriorityLevel,
+  PriorityConfigItem,
   computeBoardProgress,
   getSemanticTagTone,
 } from 'src/helpers/taskMetadata';
@@ -28,7 +27,11 @@ export interface BoardToolbarProps {
   onClearFilters: () => void;
   matchedCount: number;
   isFiltering: boolean;
+  priorityLevels: PriorityConfigItem[];
   onQuickCreateTask: () => void;
+  notesCount: number;
+  isNotesOpen: boolean;
+  onToggleNotes: () => void;
   archiveCount: number;
   onOpenArchive: () => void;
   hideEmptySwimlanes: boolean;
@@ -63,7 +66,11 @@ export const BoardToolbar = memo(function BoardToolbar({
   onClearFilters,
   matchedCount,
   isFiltering,
+  priorityLevels,
   onQuickCreateTask,
+  notesCount,
+  isNotesOpen,
+  onToggleNotes,
   archiveCount,
   onOpenArchive,
   hideEmptySwimlanes,
@@ -189,6 +196,17 @@ export const BoardToolbar = memo(function BoardToolbar({
               <span>{bi('隐藏空泳道', 'Hide empty rows')}</span>
             </button>
           )}
+          <button
+            type="button"
+            className={classcat(['kp-toggle-btn kp-notes-entry-btn', { 'is-active': isNotesOpen }])}
+            onClick={onToggleNotes}
+            aria-pressed={isNotesOpen}
+            aria-label={bi('打开项目便签（踩坑备忘与灵感，不计入任务进度）', 'Open Project Notes (memos & ideas, excluded from progress)')}
+          >
+            <Icon name="lucide-sticky-note" />
+            <span>{bi('便签', 'Notes')}</span>
+            {notesCount > 0 && <span className="kp-notes-count-badge">{notesCount}</span>}
+          </button>
           {archiveCount > 0 && (
             <button
               type="button"
@@ -243,21 +261,22 @@ export const BoardToolbar = memo(function BoardToolbar({
         </div>
 
         <div className="kp-priority-filters" role="group" aria-label={bi('按优先级筛选', 'Filter by priority')}>
-          {PRIORITY_LEVELS.map((p: PriorityLevel) => {
-            const active = activePrioritySet.has(p);
+          {priorityLevels.map((p) => {
+            const active = activePrioritySet.has(p.id);
             return (
               <button
-                key={p}
+                key={p.id}
                 type="button"
                 className={classcat([
                   'kp-filter-pill',
-                  `is-priority-${p.toLowerCase()}`,
+                  `kp-tone-${p.color}`,
                   { 'is-selected': active },
                 ])}
-                onClick={() => onTogglePriority(p)}
+                onClick={() => onTogglePriority(p.id)}
                 aria-pressed={active}
+                title={p.label ? `${p.id} · ${p.label}` : p.id}
               >
-                {p}
+                {p.id}
               </button>
             );
           })}
@@ -265,7 +284,7 @@ export const BoardToolbar = memo(function BoardToolbar({
             type="button"
             className={classcat([
               'kp-filter-pill',
-              'is-priority-none',
+              'kp-tone-none',
               { 'is-selected': activePrioritySet.has('NONE') },
             ])}
             onClick={() => onTogglePriority('NONE')}

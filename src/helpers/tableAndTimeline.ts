@@ -1,4 +1,4 @@
-import type { PriorityLevel } from './taskMetadata';
+import type { PriorityConfigItem, PriorityLevel } from './taskMetadata';
 
 const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
@@ -48,22 +48,24 @@ export interface SortableTaskRow {
   dueDateStr: string | null;
 }
 
-const PRIORITY_WEIGHT: Record<PriorityLevel, number> = {
-  P0: 0,
-  P1: 1,
-  P2: 2,
-  P3: 3,
-};
+const DEFAULT_PRIORITY_ORDER = ['P0', 'P1', 'P2', 'P3'];
 
-export function getPrioritySortWeight(priority: PriorityLevel | null | undefined): number {
-  if (!priority) return 4;
-  return PRIORITY_WEIGHT[priority] ?? 4;
+export function getPrioritySortWeight(
+  priority: PriorityLevel | null | undefined,
+  priorities?: readonly PriorityConfigItem[]
+): number {
+  const order = priorities ? priorities.map((p) => p.id) : DEFAULT_PRIORITY_ORDER;
+  if (!priority) return order.length;
+  const lower = priority.toLocaleLowerCase();
+  const idx = order.findIndex((id) => id.toLocaleLowerCase() === lower);
+  return idx >= 0 ? idx : order.length;
 }
 
 export function sortTaskRows<T extends SortableTaskRow>(
   rows: readonly T[],
   field: TableSortField,
-  direction: SortDirection
+  direction: SortDirection,
+  priorities?: readonly PriorityConfigItem[]
 ): T[] {
   if (field === 'none') return [...rows];
 
@@ -74,7 +76,10 @@ export function sortTaskRows<T extends SortableTaskRow>(
 
     switch (field) {
       case 'priority': {
-        cmp = (getPrioritySortWeight(a.priority) - getPrioritySortWeight(b.priority)) * dir;
+        cmp =
+          (getPrioritySortWeight(a.priority, priorities) -
+            getPrioritySortWeight(b.priority, priorities)) *
+          dir;
         break;
       }
       case 'status': {

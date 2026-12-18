@@ -2,7 +2,6 @@ import classcat from 'classcat';
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'preact/compat';
 import { StateManager } from 'src/StateManager';
 import {
-  PRIORITY_LEVELS,
   PriorityLevel,
   addIsoDays,
   extractOrdinaryTagsFromRawTitle,
@@ -44,18 +43,24 @@ export const TaskEditModal = memo(function TaskEditModal({
 }: TaskEditModalProps) {
   const { boardModifiers } = useContext(KanbanContext);
   const dateTrigger = (stateManager.getSetting('date-trigger') as string) || defaultDateTrigger;
+  const priorityLevels = useMemo(() => stateManager.getPriorityLevels(), [stateManager]);
   const isEdit = request.mode === 'edit' && !!request.item && !!request.path;
   const hasLinkedNote = isEdit && request.item ? !!getLinkedTaskNote(stateManager, request.item) : false;
 
   const initialStrippedTitle = useMemo(() => {
     if (!isEdit || !request.item) return '';
-    return stripStructuredMetadataFromFirstLine(request.item.data.titleRaw, dateTrigger, true);
-  }, [isEdit, request.item, dateTrigger]);
+    return stripStructuredMetadataFromFirstLine(
+      request.item.data.titleRaw,
+      dateTrigger,
+      true,
+      priorityLevels
+    );
+  }, [isEdit, request.item, dateTrigger, priorityLevels]);
 
   const initialTags = useMemo(() => {
     if (!isEdit || !request.item) return [];
-    return extractOrdinaryTagsFromRawTitle(request.item.data.titleRaw, dateTrigger);
-  }, [isEdit, request.item, dateTrigger]);
+    return extractOrdinaryTagsFromRawTitle(request.item.data.titleRaw, dateTrigger, priorityLevels);
+  }, [isEdit, request.item, dateTrigger, priorityLevels]);
 
   const hasSubLines = useMemo(() => {
     if (!isEdit || !request.item) return false;
@@ -99,26 +104,29 @@ export const TaskEditModal = memo(function TaskEditModal({
 
   const existingBoardTags = useMemo(() => {
     const sortedBoard = collectBoardTagCounts(boardData).map(([tag]) => tag);
-    return mergeBoardAndPresetTags(sortedBoard, presetTags);
-  }, [boardData, presetTags]);
+    return mergeBoardAndPresetTags(sortedBoard, presetTags, priorityLevels);
+  }, [boardData, presetTags, priorityLevels]);
 
   const isDateInverted = Boolean(startDateStr && dueDateStr && startDateStr > dueDateStr);
 
-  const handleToggleTag = useCallback((rawTag: string) => {
-    const norm = normalizeOrdinaryTag(rawTag);
-    if (!norm) return;
-    const lower = norm.toLocaleLowerCase();
-    setSelectedTags((prev) =>
-      prev.some((t) => t.toLocaleLowerCase() === lower)
-        ? prev.filter((t) => t.toLocaleLowerCase() !== lower)
-        : [...prev, norm]
-    );
-  }, []);
+  const handleToggleTag = useCallback(
+    (rawTag: string) => {
+      const norm = normalizeOrdinaryTag(rawTag, priorityLevels);
+      if (!norm) return;
+      const lower = norm.toLocaleLowerCase();
+      setSelectedTags((prev) =>
+        prev.some((t) => t.toLocaleLowerCase() === lower)
+          ? prev.filter((t) => t.toLocaleLowerCase() !== lower)
+          : [...prev, norm]
+      );
+    },
+    [priorityLevels]
+  );
 
   const handleAddDraftTag = useCallback(() => {
     const parts = tagDraft
       .split(/[\s,，]+/)
-      .map((s) => normalizeOrdinaryTag(s))
+      .map((s) => normalizeOrdinaryTag(s, priorityLevels))
       .filter((s): s is string => !!s);
     if (!parts.length) {
       setTagDraft('');
@@ -136,7 +144,7 @@ export const TaskEditModal = memo(function TaskEditModal({
       return next;
     });
     setTagDraft('');
-  }, [tagDraft]);
+  }, [tagDraft, priorityLevels]);
 
   const handleSubmit = useCallback(
     (e?: Event) => {
@@ -164,7 +172,7 @@ export const TaskEditModal = memo(function TaskEditModal({
       if (tagDraft.trim()) {
         tagDraft
           .split(/[\s,，]+/)
-          .map((s) => normalizeOrdinaryTag(s))
+          .map((s) => normalizeOrdinaryTag(s, priorityLevels))
           .filter((s): s is string => !!s)
           .forEach((tag) => {
             if (!lowerSet.has(tag.toLocaleLowerCase())) {
@@ -197,7 +205,8 @@ export const TaskEditModal = memo(function TaskEditModal({
             dueDateStr: normalizedDue,
             tags: finalTags,
           },
-          dateTrigger
+          dateTrigger,
+          priorityLevels
         );
         onCreateTask(laneIndex, rawTitle, completed);
       }
@@ -219,6 +228,7 @@ export const TaskEditModal = memo(function TaskEditModal({
       priority,
       completed,
       dateTrigger,
+      priorityLevels,
       onCreateTask,
       onClose,
     ]
@@ -369,25 +379,26 @@ export const TaskEditModal = memo(function TaskEditModal({
                 type="button"
                 className={classcat([
                   'kp-priority-choice',
-                  'is-priority-none',
+                  'kp-tone-none',
                   { 'is-selected': priority === null },
                 ])}
                 onClick={() => setPriority(null)}
               >
                 {bi('未分级', 'Ungraded')}
               </button>
-              {PRIORITY_LEVELS.map((p) => (
+              {priorityLevels.map((p) => (
                 <button
-                  key={p}
+                  key={p.id}
                   type="button"
                   className={classcat([
                     'kp-priority-choice',
-                    `is-priority-${p.toLowerCase()}`,
-                    { 'is-selected': priority === p },
+                    `kp-tone-${p.color}`,
+                    { 'is-selected': priority?.toLocaleLowerCase() === p.id.toLocaleLowerCase() },
                   ])}
-                  onClick={() => setPriority(p)}
+                  title={p.label ? `${p.id} · ${p.label}` : p.id}
+                  onClick={() => setPriority(p.id)}
                 >
-                  {p}
+                  {p.id}
                 </button>
               ))}
             </div>

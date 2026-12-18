@@ -1,4 +1,4 @@
-import type { PriorityLevel } from './taskMetadata';
+import type { PriorityConfigItem, PriorityLevel } from './taskMetadata';
 
 export type SwimlaneRowKey = PriorityLevel | 'NONE';
 
@@ -20,7 +20,7 @@ export const SWIMLANE_ROWS: readonly SwimlaneRowDef[] = [
     labelEn: 'Critical',
     shortLabel: 'P0',
     shortLabelEn: 'P0',
-    accentClass: 'is-priority-p0',
+    accentClass: 'kp-tone-red',
   },
   {
     key: 'P1',
@@ -29,7 +29,7 @@ export const SWIMLANE_ROWS: readonly SwimlaneRowDef[] = [
     labelEn: 'High',
     shortLabel: 'P1',
     shortLabelEn: 'P1',
-    accentClass: 'is-priority-p1',
+    accentClass: 'kp-tone-orange',
   },
   {
     key: 'P2',
@@ -38,7 +38,7 @@ export const SWIMLANE_ROWS: readonly SwimlaneRowDef[] = [
     labelEn: 'Normal',
     shortLabel: 'P2',
     shortLabelEn: 'P2',
-    accentClass: 'is-priority-p2',
+    accentClass: 'kp-tone-blue',
   },
   {
     key: 'P3',
@@ -47,7 +47,7 @@ export const SWIMLANE_ROWS: readonly SwimlaneRowDef[] = [
     labelEn: 'Low',
     shortLabel: 'P3',
     shortLabelEn: 'P3',
-    accentClass: 'is-priority-p3',
+    accentClass: 'kp-tone-gray',
   },
   {
     key: 'NONE',
@@ -56,12 +56,43 @@ export const SWIMLANE_ROWS: readonly SwimlaneRowDef[] = [
     labelEn: 'Ungraded',
     shortLabel: '无',
     shortLabelEn: 'None',
-    accentClass: 'is-priority-none',
+    accentClass: 'kp-tone-none',
   },
 ] as const;
 
-export function getRowKeyForPriority(priority: PriorityLevel | null | undefined): SwimlaneRowKey {
-  return priority ?? 'NONE';
+export function buildSwimlaneRows(priorities: readonly PriorityConfigItem[]): SwimlaneRowDef[] {
+  const rows: SwimlaneRowDef[] = priorities.map((p) => ({
+    key: p.id,
+    priority: p.id,
+    label: p.label,
+    labelEn: p.label,
+    shortLabel: p.id,
+    shortLabelEn: p.id,
+    accentClass: `kp-tone-${p.color}`,
+  }));
+  rows.push({
+    key: 'NONE',
+    priority: null,
+    label: '未分级',
+    labelEn: 'Ungraded',
+    shortLabel: '无',
+    shortLabelEn: 'None',
+    accentClass: 'kp-tone-none',
+  });
+  return rows;
+}
+
+export function getRowKeyForPriority(
+  priority: PriorityLevel | null | undefined,
+  priorities?: readonly PriorityConfigItem[]
+): SwimlaneRowKey {
+  if (!priority) return 'NONE';
+  if (priorities) {
+    const lower = priority.toLocaleLowerCase();
+    const hit = priorities.find((p) => p.id.toLocaleLowerCase() === lower);
+    return hit ? hit.id : 'NONE';
+  }
+  return priority;
 }
 
 export interface CellItemPosition {

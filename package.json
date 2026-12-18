@@ -1,6 +1,6 @@
 {
   "name": "kanban-extended",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "description": "Single-file Markdown Kanban board with priority swimlanes, table view, and lightweight timeline for personal development.",
   "main": "main.js",
   "scripts": {

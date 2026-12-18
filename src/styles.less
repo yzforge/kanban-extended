@@ -1627,7 +1627,7 @@ body:not(.native-scrollbars) .kanban-plugin__scroll-container::-webkit-scrollbar
 
     &.kanban-plugin__horizontal > div {
       width: 100%;
-      min-width: max-content;
+      min-width: 100%;
       box-sizing: border-box;
       gap: 12px;
       padding: 14px 16px 36px;
@@ -1636,8 +1636,8 @@ body:not(.native-scrollbars) .kanban-plugin__scroll-container::-webkit-scrollbar
 
   .kanban-plugin__horizontal .kanban-plugin__lane-wrapper {
     flex: 1 1 0;
-    min-width: 220px;
-    max-width: 440px;
+    min-width: 190px;
+    max-width: none;
     width: auto;
     margin-inline-end: 0;
 
@@ -1656,6 +1656,8 @@ body:not(.native-scrollbars) .kanban-plugin__scroll-container::-webkit-scrollbar
   }
 
   .kanban-plugin__lane {
+    width: 100%;
+    min-width: 0;
     border-radius: 10px;
     background-color: var(--background-secondary);
     border: 1px solid var(--background-modifier-border);
@@ -1704,6 +1706,11 @@ body:not(.native-scrollbars) .kanban-plugin__scroll-container::-webkit-scrollbar
     padding: 10px 10px 8px;
     gap: 6px;
     align-items: flex-start;
+  }
+
+  .kanban-plugin__item-title {
+    flex: 1 1 auto;
+    min-width: 0;
   }
 
   .kanban-plugin__item-postfix-button-wrapper {

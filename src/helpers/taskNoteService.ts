@@ -8,8 +8,13 @@ import { defaultDateTrigger } from 'src/settingHelpers';
 
 import { BoardModifiers } from './boardModifiers';
 import {
+  buildDefaultProjectNoteContent,
   buildDefaultTaskNoteContent,
+  extractStandaloneNoteLinkTarget,
+  linkProjectNoteContent,
   linkTaskTitleInRawTitle,
+  sanitizeLinkDisplayAlias,
+  sanitizeProjectNoteFileName,
   sanitizeTaskNoteFileName,
 } from './taskMetadata';
 
@@ -78,6 +83,97 @@ async function openFileInPreferredLeaf(
 
 export function getLinkedTaskNote(stateManager: StateManager, item: Item): TFile | null {
   return resolveExistingLinkedFile(stateManager, item);
+}
+
+export function getLinkedProjectNote(stateManager: StateManager, noteContent: string): TFile | null {
+  const target = extractStandaloneNoteLinkTarget(noteContent);
+  if (!target) return null;
+  const dest = stateManager.app.metadataCache.getFirstLinkpathDest(target, stateManager.file.path);
+  return isLiveVaultFile(stateManager, dest) ? dest : null;
+}
+
+export async function createOrOpenProjectNoteDetail(params: {
+  stateManager: StateManager;
+  noteIndex: number;
+  noteContent: string;
+}): Promise<TFile | null> {
+  const { stateManager, noteIndex, noteContent } = params;
+  const openMode = (stateManager.getSetting('task-note-open-mode') as TaskNoteOpenMode) || 'split';
+
+  const existingLinked = getLinkedProjectNote(stateManager, noteContent);
+  if (existingLinked) {
+    await openFileInPreferredLeaf(stateManager, existingLinked, openMode);
+    return existingLinked;
+  }
+
+  const locale = getLocaleCode();
+  const cleanFileName = sanitizeProjectNoteFileName(noteContent, locale);
+  const firstLinePlain = noteContent.split(/\r?\n/, 1)[0].trim();
+  const displayAlias = sanitizeLinkDisplayAlias(firstLinePlain) || cleanFileName;
+
+  const rawSubfolder = stateManager.getSetting('note-detail-subfolder');
+  const resolvedSubfolder =
+    typeof rawSubfolder === 'string'
+      ? rawSubfolder.trim().replace(/\{board\}/g, stateManager.file.basename)
+      : 'notes';
+
+  let targetFolder: TFolder | null = null;
+  if (resolvedSubfolder) {
+    const boardParentPath = stateManager.file.parent?.path || '';
+    const combinedPath = boardParentPath
+      ? `${boardParentPath}/${resolvedSubfolder}`
+      : resolvedSubfolder;
+    targetFolder = await ensureFolderPath(stateManager, combinedPath);
+  } else {
+    targetFolder = stateManager.app.fileManager.getNewFileParent(stateManager.file.path);
+  }
+
+  if (!targetFolder) {
+    new Notice(
+      bi(
+        '无法创建便签详情文件夹，请检查路径设置',
+        'Failed to create project note folder. Please check your folder setting.'
+      )
+    );
+    return null;
+  }
+
+  const targetFilePath = normalizePath(
+    targetFolder.path && targetFolder.path !== '/'
+      ? `${targetFolder.path}/${cleanFileName}.md`
+      : `${cleanFileName}.md`
+  );
+
+  let targetFile: TFile;
+  const existingAtPath = stateManager.app.vault.getAbstractFileByPath(targetFilePath);
+
+  if (existingAtPath instanceof TFile) {
+    targetFile = existingAtPath;
+    await openFileInPreferredLeaf(stateManager, targetFile, openMode);
+    new Notice(
+      bi(`已关联已有便签文档：${targetFile.basename}`, `Linked existing note: ${targetFile.basename}`)
+    );
+  } else {
+    const initialContent = buildDefaultProjectNoteContent({
+      boardBasename: stateManager.file.basename,
+      boardLink: `${stateManager.file.path.replace(/\.md$/i, '')}|${stateManager.file.basename}`,
+    });
+
+    targetFile = await stateManager.app.vault.create(targetFilePath, initialContent);
+    await openFileInPreferredLeaf(stateManager, targetFile, openMode);
+    new Notice(bi(`已创建便签详情文档：${targetFile.path}`, `Created note detail: ${targetFile.path}`));
+  }
+
+  const markdownLink = stateManager.app.fileManager.generateMarkdownLink(
+    targetFile,
+    stateManager.file.path,
+    undefined,
+    displayAlias
+  );
+  const nextContent = linkProjectNoteContent(noteContent, markdownLink);
+  stateManager.updateProjectNote(noteIndex, nextContent);
+
+  return targetFile;
 }
 
 export async function createOrOpenTaskDetailNote(params: {

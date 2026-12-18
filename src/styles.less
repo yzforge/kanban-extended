@@ -4424,16 +4424,19 @@ button.kp-priority-choice.is-selected[class*='kp-tone-'] {
 }
 
 /* ============================================================================
- * Kanban Extended 1.1.0: Project Notes Slide-over Drawer
+ * Kanban Extended 1.1.1: Project Notes View (Top-Left Tab + Multi-Column Wall)
  * ========================================================================== */
 
-button.kp-notes-entry-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
+.kp-view-tab-divider {
+  display: inline-block;
+  width: 1px;
+  height: 16px;
+  margin: 0 2px;
+  background-color: var(--background-modifier-border);
+  align-self: center;
 }
 
-.kp-notes-count-badge {
+.kp-view-tab-badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -4443,76 +4446,88 @@ button.kp-notes-entry-btn {
   border-radius: 999px;
   font-size: 11px;
   font-weight: 600;
-  background-color: rgba(var(--interactive-accent-rgb, 100, 100, 255), 0.16);
+  line-height: 1;
+  background-color: rgba(var(--interactive-accent-rgb, 100, 100, 255), 0.14);
   color: var(--interactive-accent);
 }
 
-.kp-drawer-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: var(--layer-modal, 50);
-  background-color: rgba(0, 0, 0, 0.22);
-  display: flex;
-  justify-content: flex-end;
+button.kp-view-tab.is-active .kp-view-tab-badge {
+  background-color: rgba(var(--interactive-accent-rgb, 100, 100, 255), 0.18);
 }
 
-.kp-notes-drawer {
-  width: min(440px, 92vw);
-  height: 100%;
+.kp-notes-view {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 20px 36px;
   background-color: var(--background-primary);
-  border-left: 1px solid var(--background-modifier-border);
-  box-shadow: -8px 0 28px rgba(0, 0, 0, 0.16);
+}
+
+.kp-notes-view-inner {
+  width: 100%;
+  max-width: 1360px;
+  margin: 0 auto;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  gap: 16px;
 }
 
-.kp-notes-drawer-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 16px 18px 12px;
-  border-bottom: 1px solid var(--background-modifier-border);
-}
-
-.kp-notes-header-main {
+.kp-notes-composer-card {
+  border-radius: 10px;
+  border: 1px solid var(--background-modifier-border);
+  background-color: var(--background-secondary);
+  padding: 12px 14px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  min-width: 0;
+  gap: 10px;
 }
 
-.kp-notes-header-title {
+.kp-notes-composer-top {
   display: flex;
   align-items: center;
-  gap: 7px;
-
-  h3 {
-    margin: 0;
-    font-size: 15px;
-    font-weight: 600;
-    color: var(--text-normal);
-  }
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 
-.kp-notes-header-sub {
+.kp-notes-composer-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-normal);
+}
+
+.kp-notes-composer-subtitle {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.kp-notes-target-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: 12px;
   color: var(--text-muted);
 }
 
-.kp-notes-composer {
-  padding: 12px 18px;
-  border-bottom: 1px solid var(--background-modifier-border);
-  background-color: var(--background-secondary);
+.kp-notes-target-label {
+  white-space: nowrap;
+}
+
+.kp-notes-composer-input-row {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
+  align-items: flex-end;
+  gap: 10px;
 }
 
 .kp-notes-textarea {
+  flex: 1 1 auto;
   width: 100%;
-  min-height: 70px;
+  min-height: 60px;
   padding: 8px 10px;
   border-radius: 7px;
   border: 1px solid var(--background-modifier-border);
@@ -4529,52 +4544,30 @@ button.kp-notes-entry-btn {
   }
 }
 
-.kp-notes-composer-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.kp-notes-shortcut-hint {
-  font-size: 11px;
-  color: var(--text-faint);
-}
-
-.kp-notes-target-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 18px;
-  border-bottom: 1px solid var(--background-modifier-border);
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-.kp-notes-target-label {
+button.kp-notes-add-btn {
+  flex: 0 0 auto;
+  height: 34px;
+  padding: 0 14px;
   white-space: nowrap;
 }
 
-.kp-notes-list {
-  flex: 1 1 auto;
-  overflow-y: auto;
-  padding: 12px 18px 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+.kp-notes-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 12px;
+  align-items: start;
 }
 
 .kp-notes-empty {
-  margin: auto;
-  max-width: 280px;
+  margin: 48px auto;
+  max-width: 340px;
   text-align: center;
   color: var(--text-muted);
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  padding: 36px 12px;
+  padding: 28px 16px;
 
   p {
     margin: 0;
@@ -4585,31 +4578,42 @@ button.kp-notes-entry-btn {
 }
 
 .kp-note-card {
-  border-radius: 8px;
+  border-radius: 9px;
   border: 1px solid var(--background-modifier-border);
   background-color: var(--background-secondary);
-  padding: 10px 12px;
+  padding: 12px 14px 10px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  transition: border-color 120ms ease;
+  gap: 10px;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
 
   &:hover {
     border-color: var(--background-modifier-border-hover);
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
+  }
+
+  &.has-detail-note {
+    border-left: 3px solid var(--interactive-accent);
   }
 }
 
 .kp-note-card-content {
   font-size: 13px;
-  line-height: 1.55;
+  line-height: 1.6;
   color: var(--text-normal);
   overflow-wrap: anywhere;
 
   p {
-    margin: 0 0 4px;
+    margin: 0 0 6px;
     &:last-child {
       margin-bottom: 0;
     }
+  }
+
+  img {
+    max-width: 100%;
+    border-radius: 6px;
+    margin-top: 6px;
   }
 }
 
@@ -4618,7 +4622,7 @@ button.kp-notes-entry-btn {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding-top: 6px;
+  padding-top: 8px;
   border-top: 1px dashed var(--background-modifier-border);
 }
 
@@ -4626,7 +4630,7 @@ button.kp-note-convert-btn {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 8px;
+  padding: 3px 9px;
   height: auto;
   border-radius: 6px;
   border: 1px solid var(--background-modifier-border);
@@ -4660,6 +4664,10 @@ button.kp-note-icon-btn {
 
   &:hover {
     color: var(--text-normal);
+  }
+
+  &.is-linked {
+    color: var(--interactive-accent);
   }
 
   &.is-danger:hover {

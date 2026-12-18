@@ -19,7 +19,7 @@ import { ArchiveModal } from './Archive/ArchiveModal';
 import { TaskEditModal } from './Item/TaskEditModal';
 import { Lanes } from './Lane/Lane';
 import { LaneForm } from './Lane/LaneForm';
-import { NotesDrawer } from './Notes/NotesDrawer';
+import { NotesView } from './Notes/NotesView';
 import { SwimlaneBoard } from './Swimlane/SwimlaneBoard';
 import { KanbanExtendedTableView } from './Table/KanbanExtendedTableView';
 import { TimelineView } from './Timeline/TimelineView';
@@ -65,7 +65,6 @@ export const Kanban = ({ view, stateManager }: KanbanProps) => {
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [taskModalRequest, setTaskModalRequest] = useState<TaskModalRequest | null>(null);
   const [isArchiveModalOpen, setIsArchiveModalOpen] = useState<boolean>(false);
-  const [isNotesDrawerOpen, setIsNotesDrawerOpen] = useState<boolean>(false);
 
   const [isLaneFormVisible, setIsLaneFormVisible] = useState<boolean>(
     boardData?.children.length === 0
@@ -87,7 +86,8 @@ export const Kanban = ({ view, stateManager }: KanbanProps) => {
   const activeViewMode: KanbanExtendedViewMode =
     savedViewMode === 'swimlane' ||
     savedViewMode === 'table' ||
-    savedViewMode === 'timeline'
+    savedViewMode === 'timeline' ||
+    savedViewMode === 'notes'
       ? savedViewMode
       : 'board';
 
@@ -310,6 +310,12 @@ export const Kanban = ({ view, stateManager }: KanbanProps) => {
     handleToggleTag
   );
 
+  const notes = boardData.data.notes || [];
+  const trimmedNoteQuery = searchQuery.trim().toLocaleLowerCase();
+  const notesMatchedCount = trimmedNoteQuery
+    ? notes.filter((n) => n.content.toLocaleLowerCase().includes(trimmedNoteQuery)).length
+    : notes.length;
+
   return (
     <DndScope id={view.id}>
       <KanbanContext.Provider value={kanbanContext}>
@@ -341,9 +347,8 @@ export const Kanban = ({ view, stateManager }: KanbanProps) => {
               matchedCount={searchValue.items.size}
               isFiltering={searchValue.isFiltering}
               priorityLevels={priorityLevels}
-              notesCount={(boardData.data.notes || []).length}
-              isNotesOpen={isNotesDrawerOpen}
-              onToggleNotes={() => setIsNotesDrawerOpen((prev) => !prev)}
+              notesCount={notes.length}
+              notesMatchedCount={notesMatchedCount}
               archiveCount={boardData.data.archive.length}
               onOpenArchive={() => setIsArchiveModalOpen(true)}
               hideEmptySwimlanes={hideEmptySwimlanes}
@@ -377,6 +382,12 @@ export const Kanban = ({ view, stateManager }: KanbanProps) => {
                 stateManager={stateManager}
                 scale={timelineScale}
                 onScaleChange={handleTimelineScaleChange}
+              />
+            ) : activeViewMode === 'notes' ? (
+              <NotesView
+                boardData={boardData}
+                stateManager={stateManager}
+                searchQuery={searchQuery}
               />
             ) : (
               <ScrollContainer
@@ -417,13 +428,6 @@ export const Kanban = ({ view, stateManager }: KanbanProps) => {
                 boardData={boardData}
                 stateManager={stateManager}
                 onClose={() => setIsArchiveModalOpen(false)}
-              />
-            )}
-            {isNotesDrawerOpen && (
-              <NotesDrawer
-                boardData={boardData}
-                stateManager={stateManager}
-                onClose={() => setIsNotesDrawerOpen(false)}
               />
             )}
           </div>

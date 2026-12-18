@@ -35,9 +35,9 @@ Built as an actively maintained derivative of [`obsidian-kanban`](https://github
   - **2D Priority Swimlanes (`Status × Priority`)**: Compact matrix with customizable priority rows (default `P0` / `P1` / `P2` / `P3` / `Ungraded`), collapsible/hidden empty rows (auto-expanding while dragging), smooth Pointer Events 2D drag-and-drop, and optional canvas zoom (`80%–110%`).
   - **Table View**: Inline editing for completion, status, priority, start/due dates, and tags, multi-column sorting (priority, due date, status, title), plus a top quick-add bar.
   - **Lite Timeline**: Zero-bloat Day/Week Gantt-like timeline for dated tasks only — drag bars to shift dates, drag edges to resize start/due dates, with undated tasks tucked into a collapsible drawer so small chores are never forced onto a schedule.
-- **Project Notes Drawer (`Notes`)**
-  - Capture technical memos, design decisions, and scratchpad ideas in a right-hand slide-over drawer stored cleanly in the same `.md` file under `***` → `## Notes` as plain bullet items (excluded from task progress, swimlanes, table, and timeline).
-  - Supports inline editing, one-click **Convert to Task** into any status list, and a column menu action **Move cards to project notes** to migrate existing idea columns in one click.
+- **Project Notes View (`Notes`)**
+  - Dedicated 5th tab in the top-left view switcher displaying a responsive multi-column card wall for technical memos, design decisions, and scratchpad ideas — stored cleanly in the same `.md` file under `***` → `## Notes` as plain bullets (excluded from task progress, swimlanes, table, and timeline).
+  - Supports inline editing, on-demand **Create detail note** into a sibling `notes/` folder (opens in a right split pane for long specs and images, auto-unlinks if deleted), one-click **Convert to Task**, and **Move cards to project notes** in any list menu.
 - **Customizable Priority System**
   - Configure 1–8 custom priority levels globally or per-board in Settings — switch between one-click presets (`P0–P3`, `High/Medium/Low`, `高/中/低`) or define your own tag names, subtitles, order, and semantic theme-safe colors.
 - **Progress Overview & Instant Filtering**

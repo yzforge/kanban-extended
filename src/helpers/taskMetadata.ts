@@ -223,6 +223,111 @@ export function sanitizeTaskNoteFileName(
   return clean.length > 80 ? clean.slice(0, 80).trim() : clean;
 }
 
+export function sanitizeProjectNoteFileName(
+  content: string,
+  locale: 'zh' | 'en' = 'zh'
+): string {
+  const [firstLine] = splitFirstLine(content);
+  const plain = firstLine
+    .replace(/!?\[\[([^\]|]+)\|([^\]]+)\]\]/g, '$2')
+    .replace(/!?\[\[([^\]]+)\]\]/g, '$1')
+    .replace(/!?\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/[\\/:*?"<>|#^\[\]]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!plain) return locale === 'en' ? 'Untitled Note' : '未命名便签';
+  return plain.length > 80 ? plain.slice(0, 80).trim() : plain;
+}
+
+export function sanitizeLinkDisplayAlias(text: string): string {
+  return text
+    .replace(/\|/g, '｜')
+    .replace(/\[/g, '(')
+    .replace(/\]/g, ')')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Extracts the link target when the first line of a project note is a standalone
+ * WikiLink ([[target]] / [[target|alias]]) or Markdown link ([label](target)).
+ * Returns null if the line contains surrounding prose so inline links are never misclassified.
+ */
+export function extractStandaloneNoteLinkTarget(content: string): string | null {
+  const [firstLine] = splitFirstLine(content);
+  const trimmed = firstLine.trim();
+  if (!trimmed) return null;
+
+  const wikiMatch = trimmed.match(/^\[\[([^\]|]+)(?:\|[^\]]+)?\]\]$/);
+  if (wikiMatch) {
+    return wikiMatch[1].trim() || null;
+  }
+
+  const mdMatch = trimmed.match(/^\[[^\]]+\]\(([^)]+)\)$/);
+  if (mdMatch) {
+    const rawTarget = mdMatch[1].trim();
+    if (/^https?:\/\//i.test(rawTarget)) return null;
+    try {
+      return decodeURIComponent(rawTarget);
+    } catch {
+      return rawTarget;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Replaces the first line of a project note with a clickable detail-note link
+ * while preserving any multi-line body below the first line.
+ */
+export function linkProjectNoteContent(content: string, markdownLink: string): string {
+  const [, rest] = splitFirstLine(content);
+  return markdownLink.trim() + rest;
+}
+
+/**
+ * Unwraps a standalone project-note detail link on the first line back to plain text,
+ * preserving any subsequent lines.
+ */
+export function unlinkProjectNoteContent(content: string): string {
+  const [firstLine, rest] = splitFirstLine(content);
+  const trimmed = firstLine.trim();
+  if (!trimmed) return content;
+
+  let plainTitle: string | null = null;
+
+  const wikiMatch = trimmed.match(/^\[\[([^\]|]+)(?:\|([^\]]+))?\]\]$/);
+  if (wikiMatch) {
+    const target = wikiMatch[1].trim();
+    const alias = wikiMatch[2]?.trim();
+    if (alias) {
+      plainTitle = alias;
+    } else {
+      const base = target.split('#')[0].split('/').pop() || target;
+      plainTitle = base.replace(/\.md$/i, '').trim();
+    }
+  } else {
+    const mdMatch = trimmed.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+    if (mdMatch && !/^https?:\/\//i.test(mdMatch[2].trim())) {
+      plainTitle = mdMatch[1].trim();
+    }
+  }
+
+  if (!plainTitle) return content;
+  return plainTitle + rest;
+}
+
+export function buildDefaultProjectNoteContent(params: {
+  boardBasename: string;
+  boardLink?: string;
+}): string {
+  const sourceTarget = params.boardLink || params.boardBasename;
+  return ['---', `source: "[[${sourceTarget}]]"`, '---', ''].join('\n');
+}
+
 /**
  * Replaces only the task title body on the first line with a Markdown/WikiLink,
  * strictly preserving priority (#P0-#P3), dates (@{...}), ordinary tags (#...),

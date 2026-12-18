@@ -7,11 +7,13 @@ import {
   SIMPLE_PRIORITY_LEVELS_EN,
   SIMPLE_PRIORITY_LEVELS_ZH,
   addTagToRawTitle,
+  buildDefaultProjectNoteContent,
   buildDefaultTaskNoteContent,
   computeBoardProgress,
   extractDateRangeFromRawTitle,
   extractOrdinaryTagsFromRawTitle,
   extractPriorityFromRawTitle,
+  extractStandaloneNoteLinkTarget,
   findCompletedLaneIndex,
   findReopenLaneIndex,
   formatDateBadgeText,
@@ -24,6 +26,7 @@ import {
   isCompletedLane,
   isPriorityTag,
   isValidIsoDate,
+  linkProjectNoteContent,
   linkTaskTitleInRawTitle,
   mergeBoardAndPresetTags,
   normalizeOrdinaryTag,
@@ -32,12 +35,14 @@ import {
   parsePresetTagsInput,
   removeTagFromRawTitle,
   sanitizePriorityConfig,
+  sanitizeProjectNoteFileName,
   sanitizeTaskNoteFileName,
   setDateRangeInRawTitle,
   setPriorityInRawTitle,
   setTagsInRawTitle,
   stripAllMetadataForDisplay,
   stripStructuredMetadataFromFirstLine,
+  unlinkProjectNoteContent,
   unlinkTaskTitleInRawTitle,
   updateTaskRawTitle,
 } from './taskMetadata.ts';
@@ -422,5 +427,34 @@ describe('status tones & task detail note helpers', () => {
     assert.equal(custom.length, 2);
     assert.deepEqual(custom[0], { id: 'S', label: 'Top', color: 'purple' });
     assert.deepEqual(custom[1], { id: 'A', label: 'Second', color: 'green' });
+  });
+
+  it('links, extracts, unlinks, and creates frontmatter for project note detail pages', () => {
+    const rawNote = '封装镜像让缓存自动落到 `/tmp`：需要贴架构图\n补充说明行';
+    assert.equal(
+      sanitizeProjectNoteFileName(rawNote),
+      '封装镜像让缓存自动落到 tmp：需要贴架构图'
+    );
+
+    const linked = linkProjectNoteContent(
+      rawNote,
+      '[[notes/封装镜像让缓存自动落到 tmp：需要贴架构图|封装镜像让缓存自动落到 `/tmp`：需要贴架构图]]'
+    );
+    assert.equal(
+      extractStandaloneNoteLinkTarget(linked),
+      'notes/封装镜像让缓存自动落到 tmp：需要贴架构图'
+    );
+    assert.equal(unlinkProjectNoteContent(linked), rawNote);
+
+    // Inline link inside prose should NOT be treated as a standalone detail link
+    const inlineNote = '参考 [[架构图]] 梳理权限方案';
+    assert.equal(extractStandaloneNoteLinkTarget(inlineNote), null);
+    assert.equal(unlinkProjectNoteContent(inlineNote), inlineNote);
+
+    const fm = buildDefaultProjectNoteContent({
+      boardBasename: 'board',
+      boardLink: '10-阶段项目/gpustack/board|board',
+    });
+    assert.equal(fm, '---\nsource: "[[10-阶段项目/gpustack/board|board]]"\n---\n');
   });
 });

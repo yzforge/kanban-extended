@@ -15,12 +15,14 @@ import { getEntityFromPath, moveEntity, updateParentEntity } from './dnd/util/da
 import {
   PriorityConfigItem,
   PriorityLevel,
+  extractStandaloneNoteLinkTarget,
   findCompletedLaneIndex,
   findReopenLaneIndex,
   getDefaultPresetTags,
   isCompletedLane,
   sanitizePriorityConfig,
   setPriorityInRawTitle,
+  unlinkProjectNoteContent,
   unlinkTaskTitleInRawTitle,
   updateTaskRawTitle,
 } from './helpers/taskMetadata';
@@ -819,10 +821,34 @@ export class StateManager {
       });
     });
 
+    const existingNotes = this.state.data.notes || [];
+    let notesChanged = false;
+    const nextNotes = existingNotes.map((note) => {
+      const target = extractStandaloneNoteLinkTarget(note.content);
+      if (!target || !matchesDeletedTarget(target)) return note;
+      const unlinked = unlinkProjectNoteContent(note.content);
+      if (unlinked === note.content) return note;
+      notesChanged = true;
+      hasChanges = true;
+      return { ...note, content: unlinked };
+    });
+
     if (!hasChanges) return;
 
     this.setState((board) => {
       if (!board) return board;
+      if (notesChanged) {
+        return update(board, {
+          children: {
+            $set: nextLanes,
+          },
+          data: {
+            notes: {
+              $set: nextNotes,
+            },
+          },
+        });
+      }
       return update(board, {
         children: {
           $set: nextLanes,

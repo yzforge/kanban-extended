@@ -1,5 +1,5 @@
 import classcat from 'classcat';
-import { RefObject, memo, useMemo } from 'preact/compat';
+import { Fragment, RefObject, memo, useMemo } from 'preact/compat';
 import { KanbanExtendedViewMode } from 'src/Settings';
 import {
   PriorityConfigItem,
@@ -30,8 +30,7 @@ export interface BoardToolbarProps {
   priorityLevels: PriorityConfigItem[];
   onQuickCreateTask: () => void;
   notesCount: number;
-  isNotesOpen: boolean;
-  onToggleNotes: () => void;
+  notesMatchedCount: number;
   archiveCount: number;
   onOpenArchive: () => void;
   hideEmptySwimlanes: boolean;
@@ -45,11 +44,20 @@ const VIEW_TABS: Array<{
   icon: string;
   enabled: boolean;
   soonHint?: string;
+  isSeparated?: boolean;
 }> = [
   { id: 'board', labelZh: '看板', labelEn: 'Board', icon: 'lucide-trello', enabled: true },
   { id: 'swimlane', labelZh: '泳道', labelEn: 'Swimlane', icon: 'lucide-layout-grid', enabled: true },
   { id: 'table', labelZh: '表格', labelEn: 'Table', icon: 'lucide-table', enabled: true },
   { id: 'timeline', labelZh: '时间轴', labelEn: 'Timeline', icon: 'lucide-gantt-chart', enabled: true },
+  {
+    id: 'notes',
+    labelZh: '便签',
+    labelEn: 'Notes',
+    icon: 'lucide-sticky-note',
+    enabled: true,
+    isSeparated: true,
+  },
 ];
 
 export const BoardToolbar = memo(function BoardToolbar({
@@ -69,8 +77,7 @@ export const BoardToolbar = memo(function BoardToolbar({
   priorityLevels,
   onQuickCreateTask,
   notesCount,
-  isNotesOpen,
-  onToggleNotes,
+  notesMatchedCount,
   archiveCount,
   onOpenArchive,
   hideEmptySwimlanes,
@@ -127,27 +134,33 @@ export const BoardToolbar = memo(function BoardToolbar({
             const isActive = viewMode === tab.id || (!tab.enabled && false);
             const label = isZh ? tab.labelZh : tab.labelEn;
             return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={isActive}
-                aria-label={tab.soonHint || label}
-                disabled={!tab.enabled}
-                className={classcat([
-                  'kp-view-tab',
-                  {
-                    'is-active': isActive,
-                    'is-disabled': !tab.enabled,
-                  },
-                ])}
-                onClick={() => {
-                  if (tab.enabled) onViewModeChange(tab.id);
-                }}
-              >
-                <Icon name={tab.icon} />
-                <span>{label}</span>
-              </button>
+              <Fragment key={tab.id}>
+                {tab.isSeparated && <span className="kp-view-tab-divider" />}
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  aria-label={tab.soonHint || label}
+                  disabled={!tab.enabled}
+                  className={classcat([
+                    'kp-view-tab',
+                    {
+                      'is-active': isActive,
+                      'is-disabled': !tab.enabled,
+                      'is-notes-tab': tab.id === 'notes',
+                    },
+                  ])}
+                  onClick={() => {
+                    if (tab.enabled) onViewModeChange(tab.id);
+                  }}
+                >
+                  <Icon name={tab.icon} />
+                  <span>{label}</span>
+                  {tab.id === 'notes' && notesCount > 0 && (
+                    <span className="kp-view-tab-badge">{notesCount}</span>
+                  )}
+                </button>
+              </Fragment>
             );
           })}
         </div>
@@ -196,17 +209,6 @@ export const BoardToolbar = memo(function BoardToolbar({
               <span>{bi('隐藏空泳道', 'Hide empty rows')}</span>
             </button>
           )}
-          <button
-            type="button"
-            className={classcat(['kp-toggle-btn kp-notes-entry-btn', { 'is-active': isNotesOpen }])}
-            onClick={onToggleNotes}
-            aria-pressed={isNotesOpen}
-            aria-label={bi('打开项目便签（踩坑备忘与灵感，不计入任务进度）', 'Open Project Notes (memos & ideas, excluded from progress)')}
-          >
-            <Icon name="lucide-sticky-note" />
-            <span>{bi('便签', 'Notes')}</span>
-            {notesCount > 0 && <span className="kp-notes-count-badge">{notesCount}</span>}
-          </button>
           {archiveCount > 0 && (
             <button
               type="button"
@@ -239,7 +241,11 @@ export const BoardToolbar = memo(function BoardToolbar({
             type="text"
             className="kp-search-input"
             value={searchQuery}
-            placeholder={bi('搜索任务标题、标签...', 'Search tasks or tags...')}
+            placeholder={
+              viewMode === 'notes'
+                ? bi('搜索便签内容...', 'Search project notes...')
+                : bi('搜索任务标题、标签...', 'Search tasks or tags...')
+            }
             onInput={(e) => onSearchQueryChange((e.target as HTMLInputElement).value)}
             onKeyDown={(e) => {
               if (e.key === 'Escape') {
@@ -260,41 +266,43 @@ export const BoardToolbar = memo(function BoardToolbar({
           )}
         </div>
 
-        <div className="kp-priority-filters" role="group" aria-label={bi('按优先级筛选', 'Filter by priority')}>
-          {priorityLevels.map((p) => {
-            const active = activePrioritySet.has(p.id);
-            return (
-              <button
-                key={p.id}
-                type="button"
-                className={classcat([
-                  'kp-filter-pill',
-                  `kp-tone-${p.color}`,
-                  { 'is-selected': active },
-                ])}
-                onClick={() => onTogglePriority(p.id)}
-                aria-pressed={active}
-                title={p.label ? `${p.id} · ${p.label}` : p.id}
-              >
-                {p.id}
-              </button>
-            );
-          })}
-          <button
-            type="button"
-            className={classcat([
-              'kp-filter-pill',
-              'kp-tone-none',
-              { 'is-selected': activePrioritySet.has('NONE') },
-            ])}
-            onClick={() => onTogglePriority('NONE')}
-            aria-pressed={activePrioritySet.has('NONE')}
-          >
-            {bi('未分级', 'Ungraded')}
-          </button>
-        </div>
+        {viewMode !== 'notes' && (
+          <div className="kp-priority-filters" role="group" aria-label={bi('按优先级筛选', 'Filter by priority')}>
+            {priorityLevels.map((p) => {
+              const active = activePrioritySet.has(p.id);
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  className={classcat([
+                    'kp-filter-pill',
+                    `kp-tone-${p.color}`,
+                    { 'is-selected': active },
+                  ])}
+                  onClick={() => onTogglePriority(p.id)}
+                  aria-pressed={active}
+                  title={p.label ? `${p.id} · ${p.label}` : p.id}
+                >
+                  {p.id}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              className={classcat([
+                'kp-filter-pill',
+                'kp-tone-none',
+                { 'is-selected': activePrioritySet.has('NONE') },
+              ])}
+              onClick={() => onTogglePriority('NONE')}
+              aria-pressed={activePrioritySet.has('NONE')}
+            >
+              {bi('未分级', 'Ungraded')}
+            </button>
+          </div>
+        )}
 
-        {tagCounts.length > 0 && (
+        {viewMode !== 'notes' && tagCounts.length > 0 && (
           <div className="kp-tag-filters" role="group" aria-label={bi('按标签多选筛选', 'Filter by tags')}>
             <span className="kp-filter-divider" />
             {inlineTags.map(([tag, count]) => {
@@ -341,7 +349,25 @@ export const BoardToolbar = memo(function BoardToolbar({
           </div>
         )}
 
-        {isFiltering && (
+        {viewMode === 'notes' && searchQuery.trim() && (
+          <div className="kp-filter-status">
+            <span className="kp-filter-match-count">
+              {bi(
+                `匹配 ${notesMatchedCount} / ${notesCount}`,
+                `Showing ${notesMatchedCount} / ${notesCount}`
+              )}
+            </span>
+            <button
+              type="button"
+              className="kp-clear-filter-btn"
+              onClick={() => onSearchQueryChange('')}
+            >
+              {bi('清除搜索', 'Clear search')}
+            </button>
+          </div>
+        )}
+
+        {viewMode !== 'notes' && isFiltering && (
           <div className="kp-filter-status">
             <span className="kp-filter-match-count">
               {bi(`匹配 ${matchedCount} / ${stats.total}`, `Showing ${matchedCount} / ${stats.total}`)}

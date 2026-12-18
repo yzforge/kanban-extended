@@ -56,7 +56,7 @@ import { cleanUpTagSortSettings, renderTagSortSettings } from './settings/TagSor
 const numberRegEx = /^\d+(?:\.\d+)?$/;
 
 export type KanbanFormat = 'basic' | 'board' | 'table' | 'list';
-export type KanbanExtendedViewMode = 'board' | 'swimlane' | 'table' | 'timeline';
+export type KanbanExtendedViewMode = 'board' | 'swimlane' | 'table' | 'timeline' | 'notes';
 export type TimelineScale = 'day' | 'week';
 export type TaskNoteOpenMode = 'split' | 'tab';
 
@@ -68,6 +68,7 @@ export interface KanbanSettings {
   'priority-levels'?: PriorityConfigItem[];
   'preset-tags'?: string[];
   'task-note-subfolder'?: string;
+  'note-detail-subfolder'?: string;
   'task-note-open-mode'?: TaskNoteOpenMode;
   'append-archive-date'?: boolean;
   'archive-date-format'?: string;
@@ -123,6 +124,7 @@ export const settingKeyLookup: Set<keyof KanbanSettings> = new Set([
   'priority-levels',
   'preset-tags',
   'task-note-subfolder',
+  'note-detail-subfolder',
   'task-note-open-mode',
   'append-archive-date',
   'archive-date-format',
@@ -254,6 +256,7 @@ export class SettingsManager {
             dropdown.addOption('swimlane', bi('二维优先级泳道', 'Priority Swimlanes'));
             dropdown.addOption('table', bi('表格视图', 'Table'));
             dropdown.addOption('timeline', bi('轻量时间轴', 'Lite Timeline'));
+            dropdown.addOption('notes', bi('项目便签', 'Project Notes'));
 
             const [value, globalValue] = this.getSetting('view-mode', local);
             dropdown.setValue((value || globalValue || 'board') as string);
@@ -467,6 +470,48 @@ export class SettingsManager {
                 const fallback = typeof globalValue === 'string' ? globalValue : 'tasks';
                 if (inputEl) inputEl.value = fallback;
                 this.applySettingsUpdate({ $unset: ['task-note-subfolder'] });
+              });
+          });
+      });
+
+    new Setting(contentEl)
+      .setName(bi('项目便签详情文档子文件夹', 'Project note detail subfolder'))
+      .setDesc(
+        bi(
+          '为项目便签按需创建独立 .md 文档（便于写长文、贴图）时，在当前看板文件同级目录下自动新建的子文件夹名（默认为 notes，支持 {board} 表示当前看板同名目录）。',
+          'Subfolder created next to the board file for project note detail pages (default: notes; supports {board}).'
+        )
+      )
+      .then((setting) => {
+        let inputEl: HTMLInputElement;
+
+        setting
+          .addText((text) => {
+            inputEl = text.inputEl;
+            const [value, globalValue] = this.getSetting('note-detail-subfolder', local);
+            const resolved =
+              typeof value === 'string'
+                ? value
+                : typeof globalValue === 'string'
+                  ? globalValue
+                  : 'notes';
+
+            text.setPlaceholder('notes');
+            text.setValue(resolved);
+            text.onChange((raw) => {
+              this.applySettingsUpdate({
+                'note-detail-subfolder': { $set: raw.trim() },
+              });
+            });
+          })
+          .addExtraButton((b) => {
+            b.setIcon('lucide-rotate-ccw')
+              .setTooltip(t('Reset to default'))
+              .onClick(() => {
+                const [, globalValue] = this.getSetting('note-detail-subfolder', local);
+                const fallback = typeof globalValue === 'string' ? globalValue : 'notes';
+                if (inputEl) inputEl.value = fallback;
+                this.applySettingsUpdate({ $unset: ['note-detail-subfolder'] });
               });
           });
       });

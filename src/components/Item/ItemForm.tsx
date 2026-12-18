@@ -20,13 +20,10 @@ export function ItemForm({ addItems, editState, setEditState, hideButton }: Item
   const { stateManager } = useContext(KanbanContext);
   const editorRef = useRef<EditorView>();
 
-  const clear = () => setEditState(EditingState.cancel);
-  const clickOutsideRef = useOnclickOutside(clear, {
-    ignoreClass: [c('ignore-click-outside'), 'mobile-toolbar', 'suggestion-container'],
-  });
-
   const createItem = (title: string) => {
-    addItems([stateManager.getNewItem(title, ' ')]);
+    const trimmed = title.trim();
+    if (!trimmed) return;
+    addItems([stateManager.getNewItem(trimmed, ' ')]);
     const cm = editorRef.current;
     if (cm) {
       cm.dispatch({
@@ -38,6 +35,23 @@ export function ItemForm({ addItems, editState, setEditState, hideButton }: Item
       });
     }
   };
+
+  const clear = () => setEditState(EditingState.cancel);
+
+  const submitAndClose = () => {
+    const cm = editorRef.current;
+    if (cm) {
+      const text = cm.state.doc.toString().trim();
+      if (text) {
+        createItem(text);
+      }
+    }
+    setEditState(EditingState.cancel);
+  };
+
+  const clickOutsideRef = useOnclickOutside(submitAndClose, {
+    ignoreClass: [c('ignore-click-outside'), 'mobile-toolbar', 'suggestion-container'],
+  });
 
   if (isEditing(editState)) {
     return (

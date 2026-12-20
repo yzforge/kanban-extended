@@ -10,7 +10,7 @@ import { c } from '../helpers';
 import { EditState, EditingState, Item, isEditing } from '../types';
 
 interface ItemFormProps {
-  addItems: (items: Item[]) => void;
+  addItems: (items: Item[]) => boolean;
   editState: EditState;
   setEditState: Dispatch<StateUpdater<EditState>>;
   hideButton?: boolean;
@@ -23,7 +23,7 @@ export function ItemForm({ addItems, editState, setEditState, hideButton }: Item
   const createItem = (title: string) => {
     const trimmed = title.trim();
     if (!trimmed) return;
-    addItems([stateManager.getNewItem(trimmed, ' ')]);
+    if (!addItems([stateManager.getNewItem(trimmed, ' ')])) return false;
     const cm = editorRef.current;
     if (cm) {
       cm.dispatch({
@@ -34,6 +34,7 @@ export function ItemForm({ addItems, editState, setEditState, hideButton }: Item
         },
       });
     }
+    return true;
   };
 
   const clear = () => setEditState(EditingState.cancel);
@@ -43,7 +44,7 @@ export function ItemForm({ addItems, editState, setEditState, hideButton }: Item
     if (cm) {
       const text = cm.state.doc.toString().trim();
       if (text) {
-        createItem(text);
+        if (createItem(text) === false) return;
       }
     }
     setEditState(EditingState.cancel);

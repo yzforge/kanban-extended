@@ -20,6 +20,7 @@ import {
   formatDateRangeToken,
   getDateUrgency,
   getDefaultPresetTags,
+  getDefaultPriorityLevels,
   getPriorityToneClass,
   getSemanticStatusTone,
   getSemanticTagTone,
@@ -28,15 +29,18 @@ import {
   isValidIsoDate,
   linkProjectNoteContent,
   linkTaskTitleInRawTitle,
+  matchesProgress,
   mergeBoardAndPresetTags,
   normalizeOrdinaryTag,
   normalizePriority,
   parseDateRangeString,
   parsePresetTagsInput,
+  readTaskFields,
   removeTagFromRawTitle,
   sanitizePriorityConfig,
   sanitizeProjectNoteFileName,
   sanitizeTaskNoteFileName,
+  scheduleRange,
   setDateRangeInRawTitle,
   setPriorityInRawTitle,
   setTagsInRawTitle,
@@ -456,5 +460,48 @@ describe('status tones & task detail note helpers', () => {
       boardLink: '10-阶段项目/gpustack/board|board',
     });
     assert.equal(fm, '---\nsource: "[[10-阶段项目/gpustack/board|board]]"\n---\n');
+  });
+});
+
+describe('view and editor consistency', () => {
+  it('recognizes whole completion labels and respects explicitly marked lanes', () => {
+    for (const lane of ['未完成', '待完成', 'Not done', 'Undone', '未上线', 'Not closed']) {
+      assert.equal(isCompletedLane(lane), false, lane);
+    }
+    for (const lane of ['✅ 已完成', ' Done ', 'Completed', '已上线']) {
+      assert.equal(isCompletedLane(lane), true, lane);
+    }
+    assert.equal(isCompletedLane('交付', true), true);
+  });
+
+  it('keeps typed metadata separate from code, block IDs and subitems', () => {
+    const raw = '整理反馈 `#P3` #P1 #前端 @{2026-12-21} ^ab\n- [ ] 子任务 #P2';
+    const fields = readTaskFields(raw, '@', getDefaultPriorityLevels());
+    assert.equal(fields.priority, 'P1');
+    assert.equal(fields.startDateStr, null);
+    assert.equal(fields.dueDateStr, '2026-12-21');
+    assert.deepEqual(fields.tags, ['#前端']);
+    assert.equal(updateTaskRawTitle(raw, { priority: 'P0' }), raw.replace('#P1', '#P0'));
+  });
+
+  it('filters through the inclusive two-day deadline and excludes completed tasks', () => {
+    const today = '2026-12-31';
+    assert.equal(matchesProgress('due-soon', false, today, today), true);
+    assert.equal(matchesProgress('due-soon', false, '2027-01-02', today), true);
+    assert.equal(matchesProgress('due-soon', false, '2027-01-03', today), false);
+    assert.equal(matchesProgress('overdue', false, '2026-12-30', today), true);
+    assert.equal(matchesProgress('overdue', true, '2026-12-30', today), false);
+    assert.equal(matchesProgress('done', true, null, today), true);
+    assert.equal(matchesProgress('open', false, null, today), true);
+  });
+
+  it('uses Monday to Sunday even across years and avoids single-day ranges', () => {
+    assert.deepEqual(scheduleRange('2026-12-27', 'next'), {
+      startDateStr: '2026-12-28', dueDateStr: '2027-01-03',
+    });
+    assert.deepEqual(scheduleRange('2026-12-27', 'week'), {
+      startDateStr: null, dueDateStr: '2026-12-27',
+    });
+    assert.equal(scheduleRange('2026-12-31', 'tomorrow').dueDateStr, '2027-01-01');
   });
 });

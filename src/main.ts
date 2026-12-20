@@ -16,9 +16,10 @@ import { KanbanView, kanbanIcon, kanbanViewType } from './KanbanView';
 import { KanbanSettings, KanbanSettingsTab } from './Settings';
 import { StateManager } from './StateManager';
 import { DateSuggest, TimeSuggest } from './components/Editor/suggest';
+import { viewCommands } from './components/viewModes';
 import { getParentWindow } from './dnd/util/getWindow';
 import { hasFrontmatterKey } from './helpers';
-import { t } from './lang/helpers';
+import { bi, t } from './lang/helpers';
 import { frontmatterKey, getBasicFrontmatter } from './parsers/common';
 
 interface WindowRegistry {
@@ -448,8 +449,6 @@ export default class KanbanPlugin extends Plugin {
           if (Platform.isMobile) {
             const stateManager = this.stateManagers.get(file);
             const kanbanView = leaf.view as KanbanView;
-            const boardView =
-              kanbanView.viewSettings[frontmatterKey] || stateManager.getSetting(frontmatterKey);
 
             menu
               .addItem((item) => {
@@ -469,48 +468,14 @@ export default class KanbanPlugin extends Plugin {
                   .onClick(() => {
                     stateManager.archiveCompletedCards();
                   });
-              })
-              .addItem((item) => {
-                item
-                  .setTitle(t('Archive completed cards'))
-                  .setIcon('lucide-archive')
-                  .setSection('pane')
-                  .onClick(() => {
-                    const stateManager = this.stateManagers.get(file);
-                    stateManager.archiveCompletedCards();
-                  });
-              })
-              .addItem((item) =>
-                item
-                  .setTitle(t('View as board'))
-                  .setSection('pane')
-                  .setIcon('lucide-trello')
-                  .setChecked(boardView === 'basic' || boardView === 'board')
-                  .onClick(() => kanbanView.setView('board'))
-              )
-              .addItem((item) =>
-                item
-                  .setTitle(t('View as table'))
-                  .setSection('pane')
-                  .setIcon('lucide-table')
-                  .setChecked(boardView === 'table')
-                  .onClick(() => kanbanView.setView('table'))
-              )
-              .addItem((item) =>
-                item
-                  .setTitle(t('View as list'))
-                  .setSection('pane')
-                  .setIcon('lucide-server')
-                  .setChecked(boardView === 'list')
-                  .onClick(() => kanbanView.setView('list'))
-              )
-              .addItem((item) =>
-                item
-                  .setTitle(t('Open board settings'))
-                  .setSection('pane')
-                  .setIcon('lucide-settings')
-                  .onClick(() => kanbanView.getBoardSettings())
-              );
+              });
+            kanbanView.addViewOptions(menu, 'pane').addItem((item) =>
+              item
+                .setTitle(t('Open board settings'))
+                .setSection('pane')
+                .setIcon('lucide-settings')
+                .onClick(() => kanbanView.getBoardSettings())
+            );
           }
         }
       })
@@ -673,53 +638,38 @@ export default class KanbanPlugin extends Plugin {
       },
     });
 
-    this.addCommand({
-      id: 'view-board',
-      name: t('View as board'),
-      checkCallback: (checking) => {
-        const view = app.workspace.getActiveViewOfType(KanbanView);
-
-        if (checking) {
-          return view && view instanceof KanbanView;
-        }
-
-        if (view && view instanceof KanbanView) {
-          view.setView('board');
-        }
-      },
-    });
-
-    this.addCommand({
-      id: 'view-table',
-      name: t('View as table'),
-      checkCallback: (checking) => {
-        const view = app.workspace.getActiveViewOfType(KanbanView);
-
-        if (checking) {
-          return view && view instanceof KanbanView;
-        }
-
-        if (view && view instanceof KanbanView) {
-          view.setView('table');
-        }
-      },
-    });
-
-    this.addCommand({
-      id: 'view-list',
-      name: t('View as list'),
-      checkCallback: (checking) => {
-        const view = app.workspace.getActiveViewOfType(KanbanView);
-
-        if (checking) {
-          return view && view instanceof KanbanView;
-        }
-
-        if (view && view instanceof KanbanView) {
-          view.setView('list');
-        }
-      },
-    });
+    for (const { id, name } of viewCommands()) {
+      this.addCommand({
+        id: 'view-' + id,
+        name,
+        checkCallback: (checking) => {
+          const view = app.workspace.getActiveViewOfType(KanbanView);
+          if (!view) return false;
+          if (!checking) view.setView(id);
+          return true;
+        },
+      });
+    }
+    const actions = [
+      ['new-task', bi('新建任务', 'New task')],
+      ['new-note', bi('新建便签', 'New project note')],
+      ['show-overdue', bi('显示逾期任务', 'Show overdue tasks')],
+      ['clear-filters', bi('清除全部筛选', 'Clear all filters')],
+      ['open-archive', bi('查看归档', 'Open archive')],
+      ['undo-board', bi('撤销看板操作', 'Undo board change')],
+    ];
+    for (const [id, name] of actions) {
+      this.addCommand({
+        id,
+        name,
+        checkCallback: (checking) => {
+          const view = app.workspace.getActiveViewOfType(KanbanView);
+          if (!view) return false;
+          if (!checking) view.emitter.emit('board-action', id);
+          return true;
+        },
+      });
+    }
 
     this.addCommand({
       id: 'open-board-settings',

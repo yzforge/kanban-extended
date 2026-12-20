@@ -390,7 +390,7 @@ function extractSpecialTaskFields(line: string): InlineField[] {
     if (!match) continue;
 
     let value = match[1];
-    let end = match.index + match[0].length;
+    const end = match.index + match[0].length;
 
     if (key === 'priority') value = iconToPriority(value);
     else if (key === 'repeat') {

@@ -112,6 +112,9 @@ export interface KanbanSettings {
 }
 
 export interface KanbanViewSettings {
+  'view-mode'?: KanbanExtendedViewMode;
+  'hide-empty-swimlanes'?: boolean;
+  'timeline-scale'?: TimelineScale;
   [frontmatterKey]?: KanbanFormat;
   'list-collapse'?: boolean[];
 }
@@ -242,8 +245,8 @@ export class SettingsManager {
       .setName(bi('默认视图模式', 'Default view mode'))
       .setDesc(
         bi(
-          '打开看板文件时默认展示的视图（每个看板文件可在顶部栏随时切换并独立保存）。',
-          'Default view when opening a board (each board saves its own view mode in the toolbar).'
+          '新窗口默认使用此视图，顶部栏切换结果保存在当前工作区。',
+          'Default for new panes. Toolbar changes are saved in the current workspace.'
         )
       )
       .then((setting) => {

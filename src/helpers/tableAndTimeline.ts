@@ -198,11 +198,12 @@ export function getTimelineBarGeometry(
   const validStart = isValidIsoDate(startDateStr) ? startDateStr : null;
   const validDue = isValidIsoDate(dueDateStr) ? dueDateStr : null;
 
-  if (!validStart && !validDue) return null;
+  const anchor = validDue || validStart;
+  if (!anchor) return null;
 
   const isMilestone = !validStart || !validDue || validStart === validDue;
-  const effectiveStartIso = validStart && validDue ? (validStart <= validDue ? validStart : validDue) : (validDue || validStart)!;
-  const effectiveDueIso = validStart && validDue ? (validStart <= validDue ? validDue : validStart) : (validDue || validStart)!;
+  const effectiveStartIso = validStart && validDue ? (validStart <= validDue ? validStart : validDue) : anchor;
+  const effectiveDueIso = validStart && validDue ? (validStart <= validDue ? validDue : validStart) : anchor;
 
   const startOffsetDays = diffIsoDays(rangeStartIso, effectiveStartIso);
   const spanDays = Math.max(1, diffIsoDays(effectiveStartIso, effectiveDueIso) + 1);
@@ -228,11 +229,10 @@ export function computeDraggedTimelineDates(params: {
   const validDue = isValidIsoDate(params.dueDateStr) ? params.dueDateStr : null;
   const { mode, deltaDays } = params;
 
-  if (!validStart && !validDue) {
+  const anchor = validDue || validStart;
+  if (!anchor) {
     return { startDateStr: null, dueDateStr: null };
   }
-
-  const anchor = (validDue || validStart)!;
 
   if (deltaDays === 0) {
     return { startDateStr: validStart, dueDateStr: validDue };

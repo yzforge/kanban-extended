@@ -1,3 +1,4 @@
+import { isCompletedLane } from 'src/helpers/taskMetadata';
 import animateScrollTo from 'animated-scroll-to';
 import classcat from 'classcat';
 import update from 'immutability-helper';
@@ -48,7 +49,7 @@ function DraggableLaneRaw({
   const boardView = view.useViewState(frontmatterKey);
   const path = useNestedEntityPath(laneIndex);
   const laneWidth = stateManager.useSetting('lane-width');
-  const fullWidth = boardView === 'list' && stateManager.useSetting('full-list-lane-width');
+  const fullWidth = stateManager.useSetting('full-list-lane-width') && boardView === 'list';
   const insertionMethod = stateManager.useSetting('new-card-insertion-method');
   const laneStyles = useMemo(
     () =>
@@ -66,7 +67,7 @@ function DraggableLaneRaw({
 
   const bindHandle = useDragHandle(measureRef, dragHandleRef);
 
-  const shouldMarkItemsComplete = !!lane.data.shouldMarkItemsComplete;
+  const shouldMarkItemsComplete = isCompletedLane(lane.data.title, lane.data.shouldMarkItemsComplete);
   const isCompactPrepend = insertionMethod === 'prepend-compact';
   const shouldPrepend = isCompactPrepend || insertionMethod === 'prepend';
 
@@ -83,7 +84,7 @@ function DraggableLaneRaw({
 
   const addItems = useCallback(
     (items: Item[]) => {
-      boardModifiers[shouldPrepend ? 'prependItems' : 'appendItems'](
+      const added = boardModifiers[shouldPrepend ? 'prependItems' : 'appendItems'](
         [...path, lane.children.length - 1],
         items.map((item) =>
           update(item, {
@@ -100,7 +101,7 @@ function DraggableLaneRaw({
         )
       );
 
-      // TODO: can we find a less brute force way to do this?
+      if (!added) return false;
       view.getWindow().setTimeout(() => {
         const laneItems = elementRef.current?.getElementsByClassName(c('lane-items'));
 
@@ -115,8 +116,9 @@ function DraggableLaneRaw({
           });
         }
       });
+      return true;
     },
-    [boardModifiers, path, lane, shouldPrepend]
+    [boardModifiers, path, lane, shouldPrepend, shouldMarkItemsComplete, stateManager, view]
   );
 
   const DroppableComponent = isStatic ? StaticDroppable : Droppable;

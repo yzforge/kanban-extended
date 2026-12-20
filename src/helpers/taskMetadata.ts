@@ -151,7 +151,8 @@ export function getSemanticStatusTone(laneTitle: string | null | undefined): Sem
   const key = laneTitle.trim().toLocaleLowerCase();
   if (!key) return 'default';
 
-  if (/(已完成|完成|done|completed|closed|released|已上线)/.test(key)) return 'done';
+  // Only infer an unmarked finish column from a whole status, never "未完成" or "Not done".
+  if (/^(已完成|完成|done|completed|closed|released|已上线)$/i.test(key.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''))) return 'done';
   if (/(阻塞|挂起|暂停|blocked|hold|paused)/.test(key)) return 'blocked';
   if (/(待验证|验证|测试|待发布|评审|review|verify|testing|qa|staging)/.test(key)) return 'verify';
   if (/(进行中|开发中|处理中|doing|in\s*progress|wip|active)/.test(key)) return 'doing';
@@ -215,7 +216,7 @@ export function sanitizeTaskNoteFileName(
   priorities: readonly PriorityConfigItem[] = DEFAULT_PRIORITY_LEVELS
 ): string {
   const clean = stripAllMetadataForDisplay(titleRaw, dateTrigger, priorities)
-    .replace(/[\\/:*?"<>|#^\[\]]+/g, ' ')
+    .replace(/[\\/:*?"<>|#^[\]]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 
@@ -233,7 +234,7 @@ export function sanitizeProjectNoteFileName(
     .replace(/!?\[\[([^\]]+)\]\]/g, '$1')
     .replace(/!?\[([^\]]+)\]\([^)]+\)/g, '$1')
     .replace(/`([^`]+)`/g, '$1')
-    .replace(/[\\/:*?"<>|#^\[\]]+/g, ' ')
+    .replace(/[\\/:*?"<>|#^[\]]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 
@@ -1203,4 +1204,28 @@ export function computeBoardProgress(
 
   const percent = total > 0 ? Math.round((completed / total) * 100) : 0;
   return { total, completed, percent, dueSoon, overdue };
+}
+
+export type ProgressFilter = 'done' | 'open' | 'overdue' | 'due-soon' | null;
+
+export function matchesProgress(filter: ProgressFilter, done: boolean, due: string | null | undefined, today: string) {
+  if (!filter) return true;
+  if (filter === 'open') return !done;
+  if (filter === 'done') return done;
+  return getDateUrgency(due, done, today) === filter;
+}
+
+export function readTaskFields(raw: string, trigger: string, levels: readonly PriorityConfigItem[]) {
+  return {
+    priority: extractPriorityFromRawTitle(raw, trigger, levels),
+    ...extractDateRangeFromRawTitle(raw, trigger, levels),
+    tags: extractOrdinaryTagsFromRawTitle(raw, trigger, levels),
+  };
+}
+
+export function scheduleRange(today: string, preset: 'today' | 'tomorrow' | 'week' | 'next') {
+  const sunday = addIsoDays(today, (7 - new Date(today + 'T00:00:00Z').getUTCDay()) % 7);
+  if (preset === 'next') return { startDateStr: addIsoDays(sunday, 1), dueDateStr: addIsoDays(sunday, 7) };
+  if (preset === 'week' && sunday !== today) return { startDateStr: today, dueDateStr: sunday };
+  return { startDateStr: null, dueDateStr: preset === 'tomorrow' ? addIsoDays(today, 1) : today };
 }

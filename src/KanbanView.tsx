@@ -1,3 +1,4 @@
+import { viewCommands } from './components/viewModes';
 import EventEmitter from 'eventemitter3';
 import update from 'immutability-helper';
 import {
@@ -12,7 +13,7 @@ import {
   debounce,
 } from 'obsidian';
 
-import { KanbanFormat, KanbanSettings, KanbanViewSettings, SettingsModal } from './Settings';
+import { KanbanExtendedViewMode, KanbanFormat, KanbanSettings, KanbanViewSettings, SettingsModal } from './Settings';
 import { Kanban } from './components/Kanban';
 import { BasicMarkdownRenderer } from './components/MarkdownRenderer/MarkdownRenderer';
 import { c } from './components/helpers';
@@ -115,11 +116,32 @@ export class KanbanView extends TextFileView implements HoverParent {
     }
   }
 
-  setView(view: KanbanFormat) {
-    this.setViewState(frontmatterKey, view);
-    this.app.fileManager.processFrontMatter(this.file, (frontmatter) => {
-      frontmatter[frontmatterKey] = view;
-    });
+  currentMode() {
+    return this.viewSettings['view-mode'] || this.plugin.getStateManager(this.file)?.getSetting('view-mode') || 'board';
+  }
+
+  setView(view: KanbanFormat | KanbanExtendedViewMode) {
+    const mode = view === 'list' || view === 'basic' ? 'board' : view;
+    this.viewSettings[frontmatterKey] = view === 'list' ? 'list' : 'board';
+    this.viewSettings['view-mode'] = mode;
+    this.app.workspace.requestSaveLayout();
+    this.emitter.emit('switch-mode', mode);
+  }
+
+  addViewOptions(menu: Menu, section?: string) {
+    const current = this.displayMode();
+    for (const {id, icon, name} of viewCommands()) {
+      menu.addItem(item => {
+        if (section) item.setSection(section);
+        item.setTitle(name).setIcon(icon).setChecked(current === id).onClick(() => this.setView(id));
+      });
+    }
+    return menu;
+  }
+
+  displayMode() {
+    const mode = this.currentMode();
+    return mode === 'board' && this.viewSettings[frontmatterKey] === 'list' ? 'list' : mode;
   }
 
   setBoard(board: Board, shouldSave: boolean = true) {
@@ -260,7 +282,7 @@ export class KanbanView extends TextFileView implements HoverParent {
       stateManager.viewSet.forEach((view) => {
         view.viewSettings[key] = globalUpdater(view.viewSettings[key]);
       });
-    } else if (val) {
+    } else if (val !== undefined) {
       this.viewSettings[key] = val;
     }
 
@@ -387,30 +409,7 @@ export class KanbanView extends TextFileView implements HoverParent {
         'lucide-view',
         t('Board view'),
         (evt) => {
-          const view = this.viewSettings[frontmatterKey] || stateManager.getSetting(frontmatterKey);
-          new Menu()
-            .addItem((item) =>
-              item
-                .setTitle(t('View as board'))
-                .setIcon('lucide-trello')
-                .setChecked(view === 'basic' || view === 'board')
-                .onClick(() => this.setView('board'))
-            )
-            .addItem((item) =>
-              item
-                .setTitle(t('View as table'))
-                .setIcon('lucide-table')
-                .setChecked(view === 'table')
-                .onClick(() => this.setView('table'))
-            )
-            .addItem((item) =>
-              item
-                .setTitle(t('View as list'))
-                .setIcon('lucide-server')
-                .setChecked(view === 'list')
-                .onClick(() => this.setView('list'))
-            )
-            .showAtMouseEvent(evt);
+          this.addViewOptions(new Menu()).showAtMouseEvent(evt);
         }
       );
     } else if (!stateManager.getSetting('show-set-view') && this.actionButtons['show-set-view']) {

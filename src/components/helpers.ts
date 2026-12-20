@@ -5,7 +5,7 @@ import { StateUpdater, useMemo } from 'preact/hooks';
 import { StateManager } from 'src/StateManager';
 import { Path } from 'src/dnd/types';
 import { getEntityFromPath } from 'src/dnd/util/data';
-import { isCompletedLane } from 'src/helpers/taskMetadata';
+import { ProgressFilter, isCompletedLane, matchesProgress } from 'src/helpers/taskMetadata';
 import {
   InlineField,
   getTaskStatusDone,
@@ -384,22 +384,26 @@ export function useSearchValue(
   setIsSearching: Dispatch<StateUpdater<boolean>>,
   priorities: PriorityFilterValue[] = [],
   tags: string[] = [],
-  toggleTag?: (tag: string) => void
+  toggleTag: (tag: string) => void,
+  progress: ProgressFilter,
+  today: string
 ) {
   return useMemo<SearchContextProps>(() => {
     const normalizedQuery = query.trim().toLocaleLowerCase();
     const normalizedTagSet = new Set(tags.map((t) => t.trim().toLocaleLowerCase()).filter(Boolean));
     const prioritySet = new Set(priorities);
     const isFiltering =
-      normalizedQuery.length > 0 || prioritySet.size > 0 || normalizedTagSet.size > 0;
+      !!progress || normalizedQuery.length > 0 || prioritySet.size > 0 || normalizedTagSet.size > 0;
 
     const lanes = new Set<Lane>();
     const items = new Set<Item>();
 
     if (isFiltering && board) {
       board.children.forEach((lane) => {
+        const doneLane = isCompletedLane(lane.data.title, lane.data.shouldMarkItemsComplete);
         let laneMatched = false;
         lane.children.forEach((item) => {
+          if (!matchesProgress(progress, doneLane || item.data.checked, item.data.metadata.dueDateStr, today)) return;
           if (normalizedQuery && !item.data.titleSearch.includes(normalizedQuery)) {
             return;
           }
@@ -458,6 +462,6 @@ export function useSearchValue(
     setIsSearching,
     priorities,
     tags,
-    toggleTag,
+    toggleTag, progress, today,
   ]);
 }

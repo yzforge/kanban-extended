@@ -253,6 +253,7 @@ export function listItemToItemData(stateManager: StateManager, md: string, item:
   return itemData;
 }
 
+const PIN_PREFIX = '📌 ';
 const NOTES_HEADING_RE = /^(便签|备忘|项目便签|notes|note|memo|project notes)$/i;
 
 function isArchiveLane(child: Content, children: Content[], currentIndex: number) {
@@ -305,7 +306,8 @@ function listItemToProjectNote(md: string, item: ListItem): ProjectNote | null {
 
   return {
     id: generateInstanceId(),
-    content,
+    content: content.startsWith(PIN_PREFIX) ? content.slice(PIN_PREFIX.length) : content,
+    pinned: content.startsWith(PIN_PREFIX),
   };
 }
 
@@ -523,7 +525,7 @@ function notesToMd(notes: ProjectNote[] | undefined) {
   notes.forEach((note) => {
     const trimmed = note.content.trim();
     if (trimmed) {
-      lines.push(`- ${indentNewLines(trimmed)}`);
+      lines.push('- ' + (note.pinned ? PIN_PREFIX : '') + indentNewLines(trimmed));
     }
   });
 

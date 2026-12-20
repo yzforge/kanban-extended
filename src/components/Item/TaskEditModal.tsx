@@ -3,6 +3,7 @@ import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } f
 import { StateManager } from 'src/StateManager';
 import {
   PriorityLevel,
+  readTaskFields,
   addIsoDays,
   extractOrdinaryTagsFromRawTitle,
   findCompletedLaneIndex,
@@ -31,7 +32,7 @@ export interface TaskEditModalProps {
   boardData: Board;
   stateManager: StateManager;
   onClose: () => void;
-  onCreateTask: (laneIndex: number, rawTitle: string, completed: boolean) => void;
+  onCreateTask: (laneIndex: number, rawTitle: string, completed: boolean) => boolean;
 }
 
 export const TaskEditModal = memo(function TaskEditModal({
@@ -70,9 +71,9 @@ export const TaskEditModal = memo(function TaskEditModal({
   const [titleInput, setTitleInput] = useState<string>(initialStrippedTitle);
   const [selectedTags, setSelectedTags] = useState<string[]>(initialTags);
   const [tagDraft, setTagDraft] = useState<string>('');
-  const [laneIndex, setLaneIndex] = useState<number>(
-    Math.max(0, Math.min(request.laneIndex, Math.max(0, boardData.children.length - 1)))
-  );
+  const [laneId, setLaneId] = useState(boardData.children[request.laneIndex]?.id);
+  const laneIndex = boardData.children.findIndex((lane) => lane.id === laneId);
+  const setLaneIndex = (index: number) => setLaneId(boardData.children[index]?.id);
   const [priority, setPriority] = useState<PriorityLevel | null>(
     isEdit ? request.item.data.metadata.priority ?? null : request.defaultPriority ?? null
   );
@@ -85,10 +86,14 @@ export const TaskEditModal = memo(function TaskEditModal({
   const [completed, setCompleted] = useState<boolean>(
     isEdit
       ? request.item.data.checked
-      : !!boardData.children[request.laneIndex]?.data.shouldMarkItemsComplete
+      : isCompletedLane(boardData.children[request.laneIndex]?.data.title, boardData.children[request.laneIndex]?.data.shouldMarkItemsComplete)
   );
   const [errorMsg, setErrorMsg] = useState<string>('');
 
+  const baseline = useRef(request.item);
+  const sourceLane = useRef(boardData.children[request.laneIndex]?.id);
+  const saving = useRef(false);
+  const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -147,8 +152,13 @@ export const TaskEditModal = memo(function TaskEditModal({
   }, [tagDraft, priorityLevels]);
 
   const handleSubmit = useCallback(
-    (e?: Event) => {
+    async (e?: Event, detail = false) => {
       e?.preventDefault();
+      if (saving.current) return;
+      if (laneIndex < 0) {
+        setErrorMsg(bi('请选择有效的状态列', 'Select an existing list.'));
+        return;
+      }
       const trimmedTitle = titleInput.trim();
       if (!trimmedTitle) {
         setErrorMsg(bi('请输入任务标题', 'Please enter a task title'));
@@ -187,7 +197,13 @@ export const TaskEditModal = memo(function TaskEditModal({
 
       if (isEdit && request.path) {
         const titleChanged = trimmedTitle !== initialStrippedTitle.trim();
-        stateManager.updateItemMetadata(request.path, {
+        const current = stateManager.findTask(baseline.current.id);
+        if (!current || current.item.data.titleRaw !== baseline.current.data.titleRaw ||
+            current.item.data.checkChar !== baseline.current.data.checkChar || current.lane.id !== sourceLane.current) {
+          setErrorMsg(bi('原任务已变更，请先保留输入并重新打开', 'Task changed. Copy your edits and reopen it.'));
+          return;
+        }
+        if (!stateManager.updateItemMetadata(current.path, {
           ...(titleChanged ? { titleFirstLine: trimmedTitle } : {}),
           laneIndex,
           priority,
@@ -195,7 +211,35 @@ export const TaskEditModal = memo(function TaskEditModal({
           dueDateStr: normalizedDue,
           tags: finalTags,
           completed,
-        });
+        })) {
+          setErrorMsg(bi('修改未保存，请重试', 'Changes not saved. Try again.'));
+          return;
+        }
+        const saved = stateManager.findTask(current.item.id);
+        if (!saved) return;
+        baseline.current = saved.item;
+        sourceLane.current = saved.lane.id;
+        if (detail) {
+          saving.current = true;
+          setBusy(true);
+          try {
+            await stateManager.getAView().save();
+          } catch {
+            setErrorMsg(bi('写入文件失败，输入已保留，请重试', 'Write failed. Your edits are still here. Retry.'));
+            return;
+          } finally {
+            saving.current = false;
+            setBusy(false);
+          }
+          const live = stateManager.findTask(saved.item.id);
+          if (!live || live.item.data.titleRaw !== saved.item.data.titleRaw) {
+            setErrorMsg(bi('任务已变更，请重新打开', 'Task changed. Reopen it.'));
+            return;
+          }
+          onClose();
+          await createOrOpenTaskDetailNote({stateManager, boardModifiers, item: live.item, path: live.path, laneTitle: live.lane.data.title});
+          return;
+        }
       } else {
         const rawTitle = updateTaskRawTitle(
           trimmedTitle,
@@ -208,12 +252,13 @@ export const TaskEditModal = memo(function TaskEditModal({
           dateTrigger,
           priorityLevels
         );
-        onCreateTask(laneIndex, rawTitle, completed);
+        if (onCreateTask(laneIndex, rawTitle, completed) === false) return;
       }
 
       onClose();
     },
     [
+      boardModifiers,
       titleInput,
       isDateInverted,
       selectedTags,
@@ -236,7 +281,7 @@ export const TaskEditModal = memo(function TaskEditModal({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !saving.current && !e.isComposing) {
         e.preventDefault();
         e.stopPropagation();
         onClose();
@@ -257,13 +302,14 @@ export const TaskEditModal = memo(function TaskEditModal({
       className="kp-modal-backdrop"
       data-ignore-drag={true}
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) {
+        if (e.target === e.currentTarget && !saving.current) {
           onClose();
         }
       }}
     >
       <div
         className="kp-modal"
+        aria-busy={busy}
         role="dialog"
         aria-modal="true"
         aria-label={isEdit ? bi('编辑任务', 'Edit task') : bi('新建任务', 'New task')}
@@ -276,13 +322,13 @@ export const TaskEditModal = memo(function TaskEditModal({
             type="button"
             className="kp-modal-close clickable-icon"
             aria-label={bi('关闭', 'Close')}
-            onClick={onClose}
+            disabled={busy} onClick={onClose}
           >
             <Icon name="lucide-x" />
           </button>
         </div>
 
-        <form className="kp-modal-body" onSubmit={handleSubmit as any}>
+        <form inert={busy ? true : undefined} className="kp-modal-body" onSubmit={handleSubmit as any}>
           <div className="kp-form-field">
             <label className="kp-form-label" htmlFor="kp-task-title-input">
               {bi('任务标题', 'Task title')}
@@ -298,7 +344,17 @@ export const TaskEditModal = memo(function TaskEditModal({
                 'Enter task title (supports [[wikilinks]] and `code`)...'
               )}
               onInput={(e) => {
-                setTitleInput((e.target as HTMLInputElement).value);
+                const next = (e.target as HTMLInputElement).value;
+                const before = readTaskFields(titleInput, dateTrigger, priorityLevels);
+                const after = readTaskFields(next, dateTrigger, priorityLevels);
+                if (before.priority !== after.priority) setPriority(after.priority);
+                if (before.startDateStr !== after.startDateStr) setStartDateStr(after.startDateStr || '');
+                if (before.dueDateStr !== after.dueDateStr) setDueDateStr(after.dueDateStr || '');
+                setSelectedTags((tags) => [
+                  ...tags.filter(t => !before.tags.includes(t) || after.tags.includes(t)),
+                  ...after.tags.filter(t => !before.tags.includes(t) && !tags.some(tag => tag.toLowerCase() === t.toLowerCase())),
+                ]);
+                setTitleInput(next);
                 if (errorMsg) setErrorMsg('');
               }}
             />
@@ -440,6 +496,7 @@ export const TaskEditModal = memo(function TaskEditModal({
                 )}
                 onInput={(e) => setTagDraft((e.target as HTMLInputElement).value)}
                 onKeyDown={(e) => {
+                  if (e.isComposing) return;
                   if (e.key === 'Enter' || e.key === ',') {
                     e.preventDefault();
                     handleAddDraftTag();
@@ -589,8 +646,8 @@ export const TaskEditModal = memo(function TaskEditModal({
           {startDateStr && !dueDateStr && (
             <div className="kp-form-hint">
               {bi(
-                `仅填写单个日期时，将简洁保存为 @{${startDateStr}}`,
-                `A single date will be saved concisely as @{${startDateStr}}`
+                '只填开始日期会按单日截止日期保存。',
+                'A start date alone is stored as a single due date.'
               )}
             </div>
           )}
@@ -632,33 +689,24 @@ export const TaskEditModal = memo(function TaskEditModal({
               <button
                 type="button"
                 className="kp-btn-note"
-                onClick={async () => {
-                  const laneTitle = boardData.children[laneIndex]?.data.title;
-                  onClose();
-                  await createOrOpenTaskDetailNote({
-                    stateManager,
-                    boardModifiers,
-                    item: request.item!,
-                    path: request.path!,
-                    laneTitle,
-                  });
-                }}
+                disabled={busy}
+                onClick={(e) => void handleSubmit(e, true)}
               >
                 <Icon name={hasLinkedNote ? 'lucide-file-text' : 'lucide-file-plus-2'} />
                 <span>
                   {hasLinkedNote
-                    ? bi('打开详情文档', 'Open detail note')
-                    : bi('创建详情文档 (.md)', 'Create detail note (.md)')}
+                    ? bi('保存并打开详情', 'Save & open detail')
+                    : bi('保存并创建详情', 'Save & create detail')}
                 </span>
               </button>
             ) : (
               <span />
             )}
             <div className="kp-modal-footer-right">
-              <button type="button" className="kp-btn-secondary" onClick={onClose}>
+              <button type="button" className="kp-btn-secondary" disabled={busy} onClick={onClose}>
                 {bi('取消', 'Cancel')}
               </button>
-              <button type="submit" className="kp-btn-primary mod-cta">
+              <button type="submit" disabled={busy} className="kp-btn-primary mod-cta">
                 {isEdit ? bi('保存更改', 'Save changes') : bi('创建任务', 'Create task')}
               </button>
             </div>

@@ -1,3 +1,4 @@
+import { useSessionState } from '../session';
 import classcat from 'classcat';
 import {
   memo,
@@ -18,11 +19,11 @@ import {
 } from 'src/helpers/tableAndTimeline';
 import {
   PriorityLevel,
+  isCompletedLane, scheduleRange,
   addIsoDays,
   diffIsoDays,
   formatDateBadgeText,
   getDateUrgency,
-  getLocalTodayIso,
   getPriorityToneClass,
   getSemanticStatusTone,
   getSemanticTagTone,
@@ -39,6 +40,7 @@ import { Board, Item } from '../types';
 export interface TimelineViewProps {
   boardData: Board;
   stateManager: StateManager;
+  todayIso: string;
   scale: TimelineScale;
   onScaleChange: (scale: TimelineScale) => void;
 }
@@ -77,13 +79,14 @@ function getWeekdayIdx(iso: string): number {
 export const TimelineView = memo(function TimelineView({
   boardData,
   stateManager,
+  todayIso,
   scale,
   onScaleChange,
 }: TimelineViewProps) {
   const { boardModifiers, openTaskModal, view } = useContext(KanbanContext);
   const search = useContext(SearchContext);
 
-  const [unscheduledOpen, setUnscheduledOpen] = useState(true);
+  const [unscheduledOpen, setUnscheduledOpen] = useSessionState('timeline.open', true);
   const [activeDrag, setActiveDrag] = useState<ActiveBarDrag | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
@@ -95,7 +98,7 @@ export const TimelineView = memo(function TimelineView({
     () => stateManager.getPriorityLevels(),
     [stateManager, prioritySetting]
   );
-  const todayIso = useMemo(() => getLocalTodayIso(), []);
+  const [lastScale, setLastScale] = useSessionState<TimelineScale | null>('timeline.lastScale', null);
   const pxPerDay = scale === 'day' ? 36 : 16;
 
   useEffect(() => {
@@ -115,7 +118,7 @@ export const TimelineView = memo(function TimelineView({
           laneIndex,
           laneItemIndex,
           laneTitle: lane.data.title,
-          shouldMarkItemsComplete: !!lane.data.shouldMarkItemsComplete,
+          shouldMarkItemsComplete: isCompletedLane(lane.data.title, lane.data.shouldMarkItemsComplete),
           displayTitle:
             stripAllMetadataForDisplay(item.data.titleRaw, dateTrigger, priorityLevels) ||
             item.data.titleRaw,
@@ -232,8 +235,11 @@ export const TimelineView = memo(function TimelineView({
   );
 
   useEffect(() => {
-    scrollToToday(false);
-  }, [scale]);
+    if (scheduled.length && lastScale !== scale) {
+      scrollToToday(false);
+      setLastScale(scale);
+    }
+  }, [scale, lastScale, scheduled.length, scrollToToday]);
 
   const startBarDrag = useCallback(
     (entry: TimelineTaskEntry, mode: TimelineDragMode, e: PointerEvent) => {
@@ -282,7 +288,9 @@ export const TimelineView = memo(function TimelineView({
           deltaDays: drag.deltaDays,
         });
 
-        stateManager.updateItemMetadata(drag.path, {
+        const live = stateManager.findTask(drag.itemId);
+        if (!live || live.item.data.titleRaw !== entry.item.data.titleRaw) return;
+        stateManager.updateItemMetadata(live.path, {
           startDateStr: nextDates.startDateStr,
           dueDateStr: nextDates.dueDateStr,
         });
@@ -352,8 +360,8 @@ export const TimelineView = memo(function TimelineView({
         {scheduled.length === 0 ? (
           <div className="kp-timeline-empty">
             {bi(
-              '当前暂无带日期的任务。可在下方「未排期任务」中点击「+ 排入本周」一键加入时间轴。',
-              'No dated tasks yet. Click "+ Schedule this week" in the unscheduled drawer below to add one.'
+              '当前暂无带日期的任务。可在下方「未排期任务」中点击「快速排期」一键加入时间轴。',
+              'No dated tasks yet. Click "Schedule" in the unscheduled drawer below to add one.'
             )}
           </div>
         ) : (
@@ -665,18 +673,22 @@ export const TimelineView = memo(function TimelineView({
                         >
                           {entry.laneTitle}
                         </span>
-                  <button
-                    type="button"
-                    className="kp-tl-quick-schedule-btn"
-                    onClick={() =>
-                      stateManager.updateItemMetadata(path, {
-                        startDateStr: todayIso,
-                        dueDateStr: addIsoDays(todayIso, 2),
-                      })
-                    }
-                  >
-                    {bi('+ 排入本周', '+ Schedule this week')}
-                  </button>
+                  <select className="kp-tl-quick-schedule-btn dropdown" value=""
+                    aria-label={bi('快速排期','Schedule')}
+                    onChange={e => {
+                      const input = e.currentTarget;
+                      const preset = input.value;
+                      input.value = '';
+                      if (preset === 'today' || preset === 'tomorrow' || preset === 'week' || preset === 'next') {
+                        stateManager.updateItemMetadata(path, scheduleRange(todayIso, preset));
+                      }
+                    }}>
+                    <option value="" disabled>{bi('快速排期', 'Schedule')}</option>
+                    <option value="today">{bi('今天','Today')}</option>
+                    <option value="tomorrow">{bi('明天','Tomorrow')}</option>
+                    <option value="week">{bi('本周','This week')}</option>
+                    <option value="next">{bi('下周','Next week')}</option>
+                  </select>
                   {openTaskModal && (
                     <button
                       type="button"

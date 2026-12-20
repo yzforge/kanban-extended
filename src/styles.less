@@ -4790,3 +4790,92 @@ button.kp-priority-delete-btn {
     cursor: default;
   }
 }
+
+/* Responsive to the actual Obsidian pane, including side-by-side detail notes. */
+.kp-root {
+  position: relative;
+
+  .kp-toolbar {
+    container: kp-tools / inline-size;
+    gap: 6px;
+    padding: 8px 12px;
+  }
+  .kp-toolbar-row, .kp-progress-summary, .kp-priority-filters, .kp-tag-filters {
+    flex-wrap: nowrap;
+    gap: 6px;
+    min-width: 0;
+  }
+  .kp-progress-summary { justify-content: center; }
+  .kp-view-switcher, .kp-priority-filters, .kp-tag-filters {
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    button { flex: none; }
+  }
+  .kp-toolbar button { white-space: nowrap; }
+  .kp-toolbar .kp-search-box { min-width: 70px; }
+  .kp-search-input { min-width: 0; }
+  .kp-toolbar .kp-stat, .kp-toolbar .kp-alert-pill, button.kp-pill {
+    height: auto;
+    box-shadow: none;
+    cursor: pointer;
+  }
+  .kp-stat {
+    color: var(--text-muted);
+    font-size: 12px;
+    background: transparent;
+    padding: 4px;
+  }
+  .kp-stat strong { color: var(--text-normal); }
+  .kp-stat:hover, button.kp-pill:hover { background-color: var(--background-modifier-hover); }
+  .kp-stat[aria-pressed=true], .kp-alert-pill[aria-pressed=true], .kp-filter-menu[aria-pressed=true],
+  .kp-note-icon-btn[aria-pressed=true] {
+    color: var(--text-accent);
+    box-shadow: inset 0 0 0 1px var(--interactive-accent);
+  }
+  .kp-filter-status, .kp-alert-pill, .kp-toolbar-actions { flex: none; }
+  .kp-filter-menu { display: none; }
+  .kp-convert-group { display: inline-flex; align-items: center; gap: 1px; }
+  .kp-note-card-actions, .kp-tl-unscheduled-item { flex-wrap: wrap; }
+  .kp-notes-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%,300px),1fr)); }
+  .kp-undo {
+    position: absolute;
+    bottom: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    background: var(--background-primary);
+    color: var(--text-normal);
+    box-shadow: var(--shadow-s);
+    border: 1px solid var(--background-modifier-border);
+    padding: 5px 8px 5px 12px;
+    border-radius: 9px;
+    font-size: var(--font-ui-small);
+    white-space: nowrap;
+    z-index: 10;
+    button { color: var(--text-accent); box-shadow: none; background: transparent; }
+  }
+}
+@container kp-tools (max-width: 1160px) {
+  .kp-root .kp-tag-filters, .kp-root .kp-progress-track, .kp-root .kp-toolbar-actions .kp-toggle-btn { display: none; }
+  .kp-root .kp-filter-menu { display: inline-flex; }
+}
+@container kp-tools (max-width: 920px) {
+  .kp-root .kp-progress-summary, .kp-root .kp-priority-filters { display: none; }
+}
+@container kp-tools (max-width: 650px) {
+  .kp-root .kp-toolbar .kp-view-tab { padding: 4px 7px; }
+  .kp-root .kp-view-tab .kanban-plugin__icon,
+  .kp-root .kp-toolbar .kp-primary-btn > span:not([data-icon]),
+  .kp-root .kp-filter-match-count, .kp-root .kp-alert-pill.is-due-soon { display: none; }
+  .kp-root .kp-toolbar .kp-primary-btn { padding: 6px; }
+  .kp-root .kp-filter-menu { padding: 4px 6px; }
+}
+@container kp-tools (max-width: 430px) {
+  .kp-root .kp-view-tab > span:not([data-icon]), .kp-root .kp-alert-pill { display: none; }
+  .kp-root .kp-view-tab .kanban-plugin__icon { display: inline-flex; }
+  .kp-root .kp-toolbar .kp-view-tab { padding: 5px; }
+  .kp-root .kp-filter-menu .kanban-plugin__icon { display: none; }
+}

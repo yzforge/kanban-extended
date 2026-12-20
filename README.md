@@ -51,6 +51,14 @@ Built as an actively maintained derivative of [`obsidian-kanban`](https://github
 
 ---
 
+## Everyday shortcuts in 1.2.0
+
+- Click a completed, open, overdue or due-soon count to filter tasks. Click again to clear that filter. Notes have their own search. In narrow panes, check the overflow menu for collapsed actions.
+- Click a priority or date badge to edit it. Type `Review feedback #P1 #frontend @{2026-12-21}` when creating a task. A single date is a due date.
+- Convert a note to a task in the default column, or use the adjacent arrow to choose a column. Move one card back to Notes from its menu. Moving a whole column asks for confirmation because notes have no checkbox state.
+- Pinned notes use `- 📌 text` in Markdown. Existing bullets in the same format are treated as pinned. Note drafts survive view changes in the current pane. Save them before closing it.
+- Outside text editors, use `Cmd/Ctrl + Z` or Undo in the toolbar to undo up to 30 changes. Panes showing the same file share this history. Reloading the file, changing board settings or dragging between boards clears it. Undo leaves separate detail files intact.
+
 ## Markdown Syntax
 
 Kanban Extended uses clean, human-readable extensions on top of standard `obsidian-kanban` Markdown:
@@ -63,7 +71,7 @@ Kanban Extended uses clean, human-readable extensions on top of standard `obsidi
 | Due date only | `@{YYYY-MM-DD}` | 100% compatible with original `obsidian-kanban` |
 | Start & due range | `@{YYYY-MM-DD..YYYY-MM-DD}` | Optional date range for Timeline & Table views |
 | Tags | `#backend`, `#bug`, `#docs`, etc. | Rendered as semantic color pills |
-| Project Notes | `***` followed by `## Notes` + `- memo` | Stored in the same file as plain bullets; shown in the Notes drawer and excluded from task counts |
+| Project Notes | `***` followed by `## Notes` + `- memo` | Stored in the same file as plain bullets; shown in the Notes view and excluded from task counts |
 
 ### Example `.md` File
 
@@ -138,6 +146,17 @@ Local vault deploy helper:
 ```bash
 OBSIDIAN_PLUGIN_DIR="/path/to/vault/.obsidian/plugins/kanban-extended" npm run build:deploy
 ```
+
+### Maintainer release
+
+For the upstream maintainer, configure the existing plugin directory once with
+`git config --local kanbanExtended.pluginDir "/path/to/vault/.obsidian/plugins/kanban-extended"`.
+This opts this checkout into the release routine described in [AGENTS.md](AGENTS.md).
+After updating the three version files and staging only the reviewed changes on
+`main`, run `npm run release -- "release commit message"`. It tests, builds, scans,
+backs up the installed program files under the Git directory, deploys, commits
+and pushes only the branch and release tag. Check the GitHub Actions result and
+release assets before announcing the update. For local testing use `build:deploy` instead.
 
 ---
 

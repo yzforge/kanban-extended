@@ -1,3 +1,5 @@
+import { showFieldMenu } from '../Item/quickFields';
+import { useSessionState } from '../session';
 import classcat from 'classcat';
 import {
   JSX,
@@ -20,6 +22,7 @@ import {
 } from 'src/helpers/swimlane';
 import {
   PriorityLevel,
+  isCompletedLane,
   formatDateBadgeText,
   getDateUrgency,
   getSemanticStatusTone,
@@ -270,17 +273,12 @@ const SwimlaneCard = memo(function SwimlaneCard({
       {hasFooter && (
         <div className="kp-card-pills kp-swimlane-card-pills">
           {dateBadgeText && (
-            <span
-              className={classcat(['kp-pill', 'kp-date-pill', `is-${dateUrgency}`])}
+            <button type="button" className={classcat(['kp-pill', 'kp-date-pill', 'is-'+dateUrgency])}
               aria-label={bi('点击修改日期', 'Click to edit dates')}
-              onClick={(e) => {
-                e.stopPropagation();
-                onOpenQuickEdit();
-              }}
-            >
+              onClick={e => showFieldMenu(e, stateManager, item, 'date', onOpenQuickEdit)}>
               <Icon name="lucide-calendar" />
               <span>{dateBadgeText}</span>
-            </span>
+            </button>
           )}
           <Tags tags={tags} searchQuery={searchQuery} alwaysShow={true} />
         </div>
@@ -303,8 +301,8 @@ export const SwimlaneBoard = memo(function SwimlaneBoard({
   const { openTaskModal, view } = useContext(KanbanContext);
   const search = useContext(SearchContext);
 
-  const [collapsedRows, setCollapsedRows] = useState<Record<string, boolean>>({});
-  const [zoomLevel, setZoomLevel] = useState<number>(1);
+  const [collapsedRows, setCollapsedRows] = useSessionState<Record<string, boolean>>('swimlane.rows', {});
+  const [zoomLevel, setZoomLevel] = useSessionState<number>('swimlane.zoom', 1);
   const [activeDrag, setActiveDrag] = useState<ActiveDragState | null>(null);
   const [dropIndicator, setDropIndicator] = useState<DropIndicator | null>(null);
 
@@ -463,6 +461,22 @@ export const SwimlaneBoard = memo(function SwimlaneBoard({
         updateDropIndicator(null);
       };
 
+      const viewport = wrapperRef.current?.querySelector<HTMLElement>('.kp-swimlane-viewport');
+      let frame = 0;
+      let x = startX, y = startY;
+      const pan = () => {
+        frame = 0;
+        if (!viewport) return;
+        const r = viewport.getBoundingClientRect();
+        if (x < r.left || x > r.right || y < r.top || y > r.bottom) return;
+        const step = (a: number, b: number) => Math.round(Math.max(0, 48-b)/3 - Math.max(0, 48-a)/3);
+        const left = viewport.scrollLeft, top = viewport.scrollTop;
+        viewport.scrollBy(step(x-r.left, r.right-x), step(y-r.top, r.bottom-y));
+        if (left !== viewport.scrollLeft || top !== viewport.scrollTop) {
+          hitTest(x,y);
+          frame = win.requestAnimationFrame(pan);
+        }
+      };
       const onPointerMove = (moveEvent: PointerEvent) => {
         const dx = moveEvent.clientX - startX;
         const dy = moveEvent.clientY - startY;
@@ -489,7 +503,10 @@ export const SwimlaneBoard = memo(function SwimlaneBoard({
           }px, ${moveEvent.clientY - wrapperTop - offsetY}px, 0)`;
         }
 
-        hitTest(moveEvent.clientX, moveEvent.clientY);
+        x = moveEvent.clientX;
+        y = moveEvent.clientY;
+        hitTest(x, y);
+        if (!frame) frame = win.requestAnimationFrame(pan);
       };
 
       const finishDrag = (commit: boolean) => {
@@ -504,6 +521,7 @@ export const SwimlaneBoard = memo(function SwimlaneBoard({
         if (!isDragging || !commit || !target) return;
 
         const currentLanes = lanesRef.current;
+        if (currentLanes[payload.fromLaneIndex]?.children[payload.fromItemIndex]?.id !== payload.itemId) return;
         const currentMatrix = matrixRef.current;
         const destLane = currentLanes[target.laneIndex];
         const targetRow = rowByKeyRef.current[target.rowKey];
@@ -552,6 +570,7 @@ export const SwimlaneBoard = memo(function SwimlaneBoard({
       win.addEventListener('keydown', onKeyDown);
 
       cleanupListenersRef.current = () => {
+        win.cancelAnimationFrame(frame);
         win.removeEventListener('pointermove', onPointerMove);
         win.removeEventListener('pointerup', onPointerUp);
         win.removeEventListener('pointercancel', onPointerCancel);
@@ -702,6 +721,11 @@ export const SwimlaneBoard = memo(function SwimlaneBoard({
                         <div
                           key={`${row.key}-${lane.id}`}
                           data-sl-cell="1"
+                          // eslint-disable-next-line react/no-unknown-property -- Preact uses native onDblClick event prop
+                          onDblClick={e => {
+                            if (isCollapsed || isDraggingAny || (e.target as HTMLElement).closest('button,[data-sl-card]')) return;
+                            openTaskModal?.({ mode: 'create', laneIndex: laneIdx, defaultPriority: row.priority });
+                          }}
                           data-sl-lane={laneIdx}
                           data-sl-row={row.key}
                           className={classcat([
@@ -742,7 +766,7 @@ export const SwimlaneBoard = memo(function SwimlaneBoard({
                                       laneIndex={laneIdx}
                                       laneItemIndex={laneItemIndex}
                                       rowKey={row.key}
-                                      shouldMarkItemsComplete={!!lane.data.shouldMarkItemsComplete}
+                                      shouldMarkItemsComplete={isCompletedLane(lane.data.title, lane.data.shouldMarkItemsComplete)}
                                       isDragging={isCardDragging}
                                       dropPosition={cardDropPos}
                                       searchQuery={search?.query || undefined}

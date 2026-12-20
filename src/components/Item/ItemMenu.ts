@@ -17,13 +17,6 @@ import {
   constructTimePicker,
 } from './helpers';
 
-const illegalCharsRegEx = /[\\/:"*?<>|]+/g;
-const embedRegEx = /!?\[\[([^\]]*)\.[^\]]+\]\]/g;
-const wikilinkRegEx = /!?\[\[([^\]]*)\]\]/g;
-const mdLinkRegEx = /!?\[([^\]]*)\]\([^)]*\)/g;
-const tagRegEx = /#([^\u2000-\u206F\u2E00-\u2E7F'!"#$%&()*+,.:;<=>?@^`{|}~[\]\\\s\n\r]+)/g;
-const condenceWhiteSpaceRE = /\s+/g;
-
 interface UseItemMenuParams {
   setEditState: Dispatch<StateUpdater<EditState>>;
   openQuickEdit?: () => void;
@@ -63,6 +56,12 @@ export function useItemMenu({
           .onClick(() => setEditState(coordinates));
       });
 
+      menu.addItem((i) => {
+        i.setIcon('lucide-sticky-note')
+          .setTitle(bi('转为项目便签', 'Move to project notes'))
+          .onClick(() => { stateManager.moveTaskToNotes(item); });
+      });
+
       const linkedNote = getLinkedTaskNote(stateManager, item);
       const laneTitle = stateManager.state?.children?.[path[0]]?.data.title;
 
@@ -90,7 +89,7 @@ export function useItemMenu({
             .onClick(() => {
               if (item.data.blockId) {
                 navigator.clipboard.writeText(
-                  `${this.app.fileManager.generateMarkdownLink(
+                  `${stateManager.app.fileManager.generateMarkdownLink(
                     stateManager.file,
                     '',
                     '#^' + item.data.blockId
@@ -100,7 +99,7 @@ export function useItemMenu({
                 const id = generateInstanceId(6);
 
                 navigator.clipboard.writeText(
-                  `${this.app.fileManager.generateMarkdownLink(stateManager.file, '', '#^' + id)}`
+                  `${stateManager.app.fileManager.generateMarkdownLink(stateManager.file, '', '#^' + id)}`
                 );
 
                 boardModifiers.updateItem(

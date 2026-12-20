@@ -101,6 +101,7 @@ export interface ErrorReport {
 }
 
 export interface ProjectNote {
+  pinned?: boolean;
   id: string;
   content: string;
 }

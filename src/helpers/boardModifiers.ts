@@ -19,9 +19,9 @@ import { Board, DataTypes, Item, Lane } from '../components/types';
 import { PriorityLevel } from './taskMetadata';
 
 export interface BoardModifiers {
-  appendItems: (path: Path, items: Item[]) => void;
-  prependItems: (path: Path, items: Item[]) => void;
-  insertItems: (path: Path, items: Item[]) => void;
+  appendItems: (path: Path, items: Item[]) => boolean;
+  prependItems: (path: Path, items: Item[]) => boolean;
+  insertItems: (path: Path, items: Item[]) => boolean;
   replaceItem: (path: Path, items: Item[]) => void;
   splitItem: (path: Path, items: Item[]) => void;
   moveItemToTop: (path: Path) => void;
@@ -32,7 +32,7 @@ export interface BoardModifiers {
   archiveLane: (path: Path) => void;
   archiveLaneItems: (path: Path) => void;
   deleteEntity: (path: Path) => void;
-  updateItem: (path: Path, item: Item) => void;
+  updateItem: (path: Path, item: Item) => boolean;
   updateItemMetadata: (
     path: Path,
     updates: {
@@ -75,15 +75,15 @@ export function getBoardModifiers(view: KanbanView, stateManager: StateManager):
 
   return {
     appendItems: (path: Path, items: Item[]) => {
-      stateManager.setState((boardData) => appendEntities(boardData, path, items));
+      return stateManager.setState((boardData) => appendEntities(boardData, path, items));
     },
 
     prependItems: (path: Path, items: Item[]) => {
-      stateManager.setState((boardData) => prependEntities(boardData, path, items));
+      return stateManager.setState((boardData) => prependEntities(boardData, path, items));
     },
 
     insertItems: (path: Path, items: Item[]) => {
-      stateManager.setState((boardData) => insertEntity(boardData, path, items));
+      return stateManager.setState((boardData) => insertEntity(boardData, path, items));
     },
 
     replaceItem: (path: Path, items: Item[]) => {
@@ -238,7 +238,7 @@ export function getBoardModifiers(view: KanbanView, stateManager: StateManager):
     },
 
     updateItem: (path: Path, item: Item) => {
-      stateManager.setState((boardData) => {
+      return stateManager.setState((boardData) => {
         return updateParentEntity(boardData, path, {
           children: {
             [path[path.length - 1]]: {

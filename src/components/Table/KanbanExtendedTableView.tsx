@@ -1,3 +1,4 @@
+import { useSessionState } from '../session';
 import classcat from 'classcat';
 import { memo, useCallback, useContext, useMemo, useState } from 'preact/compat';
 import { StateManager } from 'src/StateManager';
@@ -9,6 +10,7 @@ import {
 } from 'src/helpers/tableAndTimeline';
 import {
   PriorityLevel,
+  isCompletedLane, readTaskFields,
   getDateUrgency,
   getDefaultPresetTags,
   getPriorityToneClass,
@@ -33,7 +35,7 @@ import { Board, Item } from '../types';
 export interface KanbanExtendedTableViewProps {
   boardData: Board;
   stateManager: StateManager;
-  onCreateTask: (laneIndex: number, rawTitle: string, completed: boolean) => void;
+  onCreateTask: (laneIndex: number, rawTitle: string, completed: boolean) => boolean;
 }
 
 interface TableRowEntry extends SortableTaskRow {
@@ -50,16 +52,17 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
   const { boardModifiers, openTaskModal } = useContext(KanbanContext);
   const search = useContext(SearchContext);
 
-  const [sortField, setSortField] = useState<TableSortField>('none');
-  const [sortDir, setSortDir] = useState<SortDirection>('asc');
+  const [sortField, setSortField] = useSessionState<TableSortField>('table.sortField', 'none');
+  const [sortDir, setSortDir] = useSessionState<SortDirection>('table.sortDir', 'asc');
 
   // Quick-add row state
-  const [newTitle, setNewTitle] = useState('');
-  const [newLaneIdx, setNewLaneIdx] = useState(0);
-  const [newPriority, setNewPriority] = useState<PriorityLevel | ''>('');
-  const [newStartDate, setNewStartDate] = useState('');
-  const [newDueDate, setNewDueDate] = useState('');
-  const [dateWarning, setDateWarning] = useState('');
+  const [newTitle, setNewTitle] = useSessionState('table.newTitle', '');
+  const [newLaneId, setNewLaneId] = useSessionState('table.newLaneId', boardData.children[0]?.id);
+  const newLaneIdx = boardData.children.findIndex(lane => lane.id === newLaneId);
+  const [newPriority, setNewPriority] = useSessionState<PriorityLevel | ''>('table.newPriority', '');
+  const [newStartDate, setNewStartDate] = useSessionState('table.newStartDate', '');
+  const [newDueDate, setNewDueDate] = useSessionState('table.newDueDate', '');
+  const [tableWarning, setTableWarning] = useState('');
   const [editingTagRowId, setEditingTagRowId] = useState<string | null>(null);
   const [inlineTagDraft, setInlineTagDraft] = useState('');
 
@@ -107,7 +110,7 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
           laneIndex,
           laneItemIndex,
           laneTitle: lane.data.title,
-          shouldMarkItemsComplete: !!lane.data.shouldMarkItemsComplete,
+          shouldMarkItemsComplete: isCompletedLane(lane.data.title, lane.data.shouldMarkItemsComplete),
           title: stripStructuredMetadataFromFirstLine(
             item.data.titleRaw,
             dateTrigger,
@@ -130,11 +133,14 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
       const trimmed = newTitle.trim();
       if (!trimmed || lanes.length === 0) return;
 
-      const safeLaneIdx = Math.max(0, Math.min(newLaneIdx, lanes.length - 1));
+      if (newLaneIdx < 0) {
+        setTableWarning(bi('原状态列已变更，请重新选择', 'The original list has changed. Select a list.'));
+        return;
+      }
       const start = newStartDate.trim() || null;
       const due = newDueDate.trim() || null;
       if (start && due && start > due) {
-        setDateWarning(bi('开始日期不能晚于截止日期', 'Start date cannot be later than due date'));
+        setTableWarning(bi('开始日期不能晚于截止日期', 'Start date cannot be later than due date'));
         return;
       }
 
@@ -149,13 +155,13 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
         priorityLevels
       );
 
-      const completed = !!lanes[safeLaneIdx]?.data.shouldMarkItemsComplete;
-      onCreateTask(safeLaneIdx, raw, completed);
+      const completed = isCompletedLane(lanes[newLaneIdx].data.title, lanes[newLaneIdx].data.shouldMarkItemsComplete);
+      if (!onCreateTask(newLaneIdx, raw, completed)) return;
       setNewTitle('');
       setNewPriority('');
       setNewStartDate('');
       setNewDueDate('');
-      setDateWarning('');
+      setTableWarning('');
     },
     [
       newTitle,
@@ -178,6 +184,9 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
       if (normalizedStart && nextDue && normalizedStart > nextDue) {
         // Keep date interval valid: shift due to start
         nextDue = normalizedStart;
+        setTableWarning(bi('截止日已同步调整至开始日', 'Due date moved to start date.'));
+      } else {
+        setTableWarning(normalizedStart && !nextDue ? bi('单个日期按截止日保存','A single date is saved as due.') : '');
       }
 
       stateManager.updateItemMetadata([row.laneIndex, row.laneItemIndex], {
@@ -195,6 +204,9 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
 
       if (nextStart && normalizedDue && nextStart > normalizedDue) {
         nextStart = normalizedDue;
+        setTableWarning(bi('开始日已同步调整至截止日', 'Start date moved to due date.'));
+      } else {
+        setTableWarning('');
       }
 
       stateManager.updateItemMetadata([row.laneIndex, row.laneItemIndex], {
@@ -225,18 +237,28 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
             '+ Quick add task (supports #tags, press Enter to save)...'
           )}
           onInput={(e) => {
-            setNewTitle((e.target as HTMLInputElement).value);
-            if (dateWarning) setDateWarning('');
+            const next = (e.target as HTMLInputElement).value;
+            const before = readTaskFields(newTitle, dateTrigger, priorityLevels);
+            const after = readTaskFields(next, dateTrigger, priorityLevels);
+            if (before.priority !== after.priority) setNewPriority(after.priority || '');
+            if (before.startDateStr !== after.startDateStr) setNewStartDate(after.startDateStr || '');
+            if (before.dueDateStr !== after.dueDateStr) setNewDueDate(after.dueDateStr || '');
+            setNewTitle(next);
+            if (tableWarning) setTableWarning('');
           }}
         />
         <select
           className="kp-table-quick-select dropdown"
-          value={Math.min(newLaneIdx, Math.max(0, lanes.length - 1))}
+          value={newLaneIdx < 0 ? '' : newLaneId}
           aria-label={bi('选择状态列', 'Select status')}
-          onChange={(e) => setNewLaneIdx(Number((e.target as HTMLSelectElement).value))}
+          onChange={(e) => {
+            setNewLaneId((e.target as HTMLSelectElement).value);
+            setTableWarning('');
+          }}
         >
-          {lanes.map((lane, idx) => (
-            <option key={lane.id} value={idx}>
+          {newLaneIdx < 0 && <option disabled value="">{bi('请选择状态列', 'Select status')}</option>}
+          {lanes.map((lane) => (
+            <option key={lane.id} value={lane.id}>
               {lane.data.title}
             </option>
           ))}
@@ -262,7 +284,7 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
           title={bi('开始日期（可选）', 'Start date (optional)')}
           onChange={(e) => {
             setNewStartDate((e.target as HTMLInputElement).value);
-            if (dateWarning) setDateWarning('');
+            if (tableWarning) setTableWarning('');
           }}
         />
         <input
@@ -273,7 +295,7 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
           title={bi('截止日期（可选）', 'Due date (optional)')}
           onChange={(e) => {
             setNewDueDate((e.target as HTMLInputElement).value);
-            if (dateWarning) setDateWarning('');
+            if (tableWarning) setTableWarning('');
           }}
         />
         <button
@@ -285,7 +307,8 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
           <span>{bi('新建', 'Add')}</span>
         </button>
       </form>
-      {dateWarning && <div className="kp-table-inline-warning">{dateWarning}</div>}
+      {newStartDate && !newDueDate && !tableWarning && <div className="kp-form-hint">{bi('单个日期按截止日保存','A single date is saved as due.')}</div>}
+      {tableWarning && <div className="kp-table-inline-warning">{tableWarning}</div>}
 
       <div className="kp-table-scroll">
         <table className="kp-table">

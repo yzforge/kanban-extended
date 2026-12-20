@@ -1,10 +1,13 @@
 import classcat from 'classcat';
+import { Menu } from 'obsidian';
 import { Fragment, RefObject, memo, useMemo } from 'preact/compat';
 import { KanbanExtendedViewMode } from 'src/Settings';
 import {
   PriorityConfigItem,
+  ProgressFilter,
   computeBoardProgress,
   getSemanticTagTone,
+  isCompletedLane,
 } from 'src/helpers/taskMetadata';
 import { bi, isChineseLocale } from 'src/lang/helpers';
 
@@ -12,8 +15,14 @@ import { Icon } from '../Icon/Icon';
 import { PriorityFilterValue } from '../context';
 import { collectBoardTagCounts } from '../helpers';
 import { Board } from '../types';
+import { VIEW_TABS } from '../viewModes';
 
 export interface BoardToolbarProps {
+  today: string;
+  progress: ProgressFilter;
+  onProgress: (value: ProgressFilter) => void;
+  canUndo: boolean;
+  onUndo: () => void;
   boardData: Board;
   viewMode: KanbanExtendedViewMode;
   onViewModeChange: (mode: KanbanExtendedViewMode) => void;
@@ -37,30 +46,12 @@ export interface BoardToolbarProps {
   onToggleHideEmptySwimlanes: () => void;
 }
 
-const VIEW_TABS: Array<{
-  id: KanbanExtendedViewMode;
-  labelZh: string;
-  labelEn: string;
-  icon: string;
-  enabled: boolean;
-  soonHint?: string;
-  isSeparated?: boolean;
-}> = [
-  { id: 'board', labelZh: '看板', labelEn: 'Board', icon: 'lucide-trello', enabled: true },
-  { id: 'swimlane', labelZh: '泳道', labelEn: 'Swimlane', icon: 'lucide-layout-grid', enabled: true },
-  { id: 'table', labelZh: '表格', labelEn: 'Table', icon: 'lucide-table', enabled: true },
-  { id: 'timeline', labelZh: '时间轴', labelEn: 'Timeline', icon: 'lucide-gantt-chart', enabled: true },
-  {
-    id: 'notes',
-    labelZh: '便签',
-    labelEn: 'Notes',
-    icon: 'lucide-sticky-note',
-    enabled: true,
-    isSeparated: true,
-  },
-];
-
 export const BoardToolbar = memo(function BoardToolbar({
+  today,
+  progress,
+  onProgress,
+  canUndo,
+  onUndo,
   boardData,
   viewMode,
   onViewModeChange,
@@ -91,21 +82,21 @@ export const BoardToolbar = memo(function BoardToolbar({
     }> = [];
 
     boardData.children.forEach((lane) => {
-      const isCompletedLane = !!lane.data.shouldMarkItemsComplete;
+      const completedLane = isCompletedLane(lane.data.title, lane.data.shouldMarkItemsComplete);
       lane.children.forEach((item) => {
         flatItems.push({
           checked: item.data.checked,
           dueDateStr: item.data.metadata.dueDateStr,
-          isCompletedLane,
+          isCompletedLane: completedLane,
         });
       });
     });
 
     return {
-      stats: computeBoardProgress(flatItems),
+      stats: computeBoardProgress(flatItems, today),
       tagCounts: collectBoardTagCounts(boardData),
     };
-  }, [boardData]);
+  }, [boardData, today]);
 
   const activePrioritySet = useMemo(() => new Set(selectedPriorities), [selectedPriorities]);
   const activeTagSet = useMemo(
@@ -126,12 +117,51 @@ export const BoardToolbar = memo(function BoardToolbar({
   const inlineTags = orderedTagCounts.slice(0, 5);
   const overflowTags = orderedTagCounts.slice(5);
 
+  const isNotes = viewMode === 'notes';
+  const addLabel = isNotes ? bi('新建便签', 'New note') : bi('新建任务', 'New task');
+  const groups: [ProgressFilter, string, number][] = [
+    ['done', bi('已完成', 'Done'), stats.completed],
+    ['open', bi('未完成', 'Open'), stats.total - stats.completed],
+    ['due-soon', bi('临期', 'Due soon'), stats.dueSoon],
+    ['overdue', bi('逾期', 'Overdue'), stats.overdue],
+  ];
+  const count = selectedPriorities.length + selectedTags.length + Number(!!progress);
+  const filters = (e: MouseEvent) => {
+    const menu = new Menu();
+    groups.forEach(([key, label, n]) =>
+      menu.addItem((i) =>
+        i
+          .setTitle(label + ' ' + n)
+          .setChecked(progress === key)
+          .onClick(() => onProgress(key))
+      )
+    );
+    menu.addSeparator();
+    [...priorityLevels.map((p) => p.id), 'NONE'].forEach((id) =>
+      menu.addItem((i) =>
+        i
+          .setTitle(id === 'NONE' ? bi('未分级', 'Ungraded') : id)
+          .setChecked(activePrioritySet.has(id))
+          .onClick(() => onTogglePriority(id))
+      )
+    );
+    menu.addSeparator();
+    orderedTagCounts.forEach(([tag, n]) =>
+      menu.addItem((i) =>
+        i
+          .setTitle(tag + ' ' + n)
+          .setChecked(activeTagSet.has(tag.toLocaleLowerCase()))
+          .onClick(() => onToggleTag(tag))
+      )
+    );
+    menu.showAtMouseEvent(e);
+  };
   return (
     <div className="kp-toolbar">
       <div className="kp-toolbar-row kp-toolbar-top">
         <div className="kp-view-switcher" role="tablist" aria-label={bi('视图切换', 'Switch view')}>
           {VIEW_TABS.map((tab) => {
-            const isActive = viewMode === tab.id || (!tab.enabled && false);
+            const isActive = viewMode === tab.id;
             const label = isZh ? tab.labelZh : tab.labelEn;
             return (
               <Fragment key={tab.id}>
@@ -140,18 +170,16 @@ export const BoardToolbar = memo(function BoardToolbar({
                   type="button"
                   role="tab"
                   aria-selected={isActive}
-                  aria-label={tab.soonHint || label}
-                  disabled={!tab.enabled}
+                  aria-label={label}
                   className={classcat([
                     'kp-view-tab',
                     {
                       'is-active': isActive,
-                      'is-disabled': !tab.enabled,
                       'is-notes-tab': tab.id === 'notes',
                     },
                   ])}
                   onClick={() => {
-                    if (tab.enabled) onViewModeChange(tab.id);
+                    onViewModeChange(tab.id);
                   }}
                 >
                   <Icon name={tab.icon} />
@@ -165,35 +193,59 @@ export const BoardToolbar = memo(function BoardToolbar({
           })}
         </div>
 
-        <div className="kp-progress-summary" aria-label={bi('项目进度总览', 'Project progress')}>
-          <div className="kp-progress-meta">
-            <span className="kp-progress-count">
-              {bi('已完成', 'Done')} <strong>{stats.completed}</strong> / {stats.total}
-            </span>
+        {!isNotes && (
+          <div className="kp-progress-summary" aria-label={bi('项目进度总览', 'Project progress')}>
+            {groups.slice(0, 2).map(([key, label, n]) => (
+              <button
+                key={key}
+                className="kp-stat"
+                aria-pressed={progress === key}
+                onClick={() => onProgress(key)}
+              >
+                {label} <strong>{n}</strong>
+              </button>
+            ))}
+            <div
+              className="kp-progress-track"
+              role="progressbar"
+              aria-valuenow={stats.percent}
+              aria-valuemin={0}
+              aria-valuemax={100}
+            >
+              <div className="kp-progress-fill" style={{ width: stats.percent + '%' }} />
+            </div>
             <span className="kp-progress-percent">{stats.percent}%</span>
           </div>
-          <div className="kp-progress-track" role="progressbar" aria-valuenow={stats.percent} aria-valuemin={0} aria-valuemax={100}>
-            <div className="kp-progress-fill" style={{ width: `${stats.percent}%` }} />
-          </div>
-          {stats.dueSoon > 0 && (
-            <span
-              className="kp-alert-pill is-due-soon"
-              aria-label={bi('2天内到期的未完成任务', 'Incomplete tasks due within 2 days')}
-            >
-              {bi(`临期 ${stats.dueSoon}`, `Due soon ${stats.dueSoon}`)}
-            </span>
-          )}
-          {stats.overdue > 0 && (
-            <span
-              className="kp-alert-pill is-overdue"
-              aria-label={bi('已逾期的未完成任务', 'Overdue incomplete tasks')}
-            >
-              {bi(`已逾期 ${stats.overdue}`, `Overdue ${stats.overdue}`)}
-            </span>
-          )}
-        </div>
+        )}
 
         <div className="kp-toolbar-actions">
+          <button
+            type="button"
+            className="clickable-icon kp-more"
+            aria-label={bi('更多操作', 'More actions')}
+            onClick={(e) => {
+              const menu = new Menu();
+              menu.addItem((i) =>
+                i.setTitle(bi('撤销', 'Undo')).setIcon('undo').setDisabled(!canUndo).onClick(onUndo)
+              );
+              menu.addItem((i) =>
+                i
+                  .setTitle(bi('已归档', 'Archive') + ' ' + archiveCount)
+                  .setIcon('archive')
+                  .onClick(onOpenArchive)
+              );
+              if (viewMode === 'swimlane')
+                menu.addItem((i) =>
+                  i
+                    .setTitle(bi('隐藏空泳道', 'Hide empty rows'))
+                    .setChecked(hideEmptySwimlanes)
+                    .onClick(onToggleHideEmptySwimlanes)
+                );
+              menu.showAtMouseEvent(e);
+            }}
+          >
+            <Icon name="lucide-more-horizontal" />
+          </button>
           {viewMode === 'swimlane' && (
             <button
               type="button"
@@ -225,10 +277,10 @@ export const BoardToolbar = memo(function BoardToolbar({
             type="button"
             className="kp-primary-btn"
             onClick={onQuickCreateTask}
-            aria-label={bi('新建任务', 'New task')}
+            aria-label={addLabel}
           >
             <Icon name="lucide-plus" />
-            <span>{bi('新建任务', 'New task')}</span>
+            <span>{addLabel}</span>
           </button>
         </div>
       </div>
@@ -267,7 +319,11 @@ export const BoardToolbar = memo(function BoardToolbar({
         </div>
 
         {viewMode !== 'notes' && (
-          <div className="kp-priority-filters" role="group" aria-label={bi('按优先级筛选', 'Filter by priority')}>
+          <div
+            className="kp-priority-filters"
+            role="group"
+            aria-label={bi('按优先级筛选', 'Filter by priority')}
+          >
             {priorityLevels.map((p) => {
               const active = activePrioritySet.has(p.id);
               return (
@@ -303,7 +359,11 @@ export const BoardToolbar = memo(function BoardToolbar({
         )}
 
         {viewMode !== 'notes' && tagCounts.length > 0 && (
-          <div className="kp-tag-filters" role="group" aria-label={bi('按标签多选筛选', 'Filter by tags')}>
+          <div
+            className="kp-tag-filters"
+            role="group"
+            aria-label={bi('按标签多选筛选', 'Filter by tags')}
+          >
             <span className="kp-filter-divider" />
             {inlineTags.map(([tag, count]) => {
               const active = activeTagSet.has(tag.toLocaleLowerCase());
@@ -349,6 +409,32 @@ export const BoardToolbar = memo(function BoardToolbar({
           </div>
         )}
 
+        {!isNotes && (
+          <>
+            <button
+              className="kp-toggle-btn kp-filter-menu"
+              onClick={filters}
+              aria-pressed={count > 0}
+            >
+              <Icon name="lucide-list-filter" />
+              {bi('筛选', 'Filter')}
+              {count ? ' ' + count : ''}
+            </button>
+            {groups.slice(2).map(
+              ([key, label, n]) =>
+                (n > 0 || progress === key) && (
+                  <button
+                    key={key}
+                    className={'kp-alert-pill is-' + key}
+                    aria-pressed={progress === key}
+                    onClick={() => onProgress(key)}
+                  >
+                    {label} {n}
+                  </button>
+                )
+            )}
+          </>
+        )}
         {viewMode === 'notes' && searchQuery.trim() && (
           <div className="kp-filter-status">
             <span className="kp-filter-match-count">
@@ -370,7 +456,10 @@ export const BoardToolbar = memo(function BoardToolbar({
         {viewMode !== 'notes' && isFiltering && (
           <div className="kp-filter-status">
             <span className="kp-filter-match-count">
-              {bi(`匹配 ${matchedCount} / ${stats.total}`, `Showing ${matchedCount} / ${stats.total}`)}
+              {bi(
+                `匹配 ${matchedCount} / ${stats.total}`,
+                `Showing ${matchedCount} / ${stats.total}`
+              )}
             </span>
             <button type="button" className="kp-clear-filter-btn" onClick={onClearFilters}>
               {bi('清除筛选', 'Clear filters')}

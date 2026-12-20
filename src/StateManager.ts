@@ -1,5 +1,5 @@
 import update from 'immutability-helper';
-import { App, TFile, moment } from 'obsidian';
+import { App, Notice, TFile, moment } from 'obsidian';
 import { useEffect, useState } from 'preact/compat';
 
 import { KanbanView } from './KanbanView';
@@ -9,7 +9,7 @@ import {
   getDefaultDateFormat,
   getDefaultTimeFormat,
 } from './components/helpers';
-import { Board, BoardTemplate, Item } from './components/types';
+import { Board, BoardTemplate, Item, ProjectNote } from './components/types';
 import { Path } from './dnd/types';
 import { getEntityFromPath, moveEntity, updateParentEntity } from './dnd/util/data';
 import {
@@ -26,13 +26,49 @@ import {
   unlinkTaskTitleInRawTitle,
   updateTaskRawTitle,
 } from './helpers/taskMetadata';
-import { getLocaleCode } from './lang/helpers';
+import { bi, getLocaleCode } from './lang/helpers';
 import { ListFormat } from './parsers/List';
 import { BaseFormat, frontmatterKey, shouldRefreshBoard } from './parsers/common';
 import { getTaskStatusDone } from './parsers/helpers/inlineMetadata';
+import { addBlockId } from './parsers/helpers/parser';
 import { defaultDateTrigger, defaultMetadataPosition, defaultTimeTrigger } from './settingHelpers';
 
+function limitArchive(board: Board, limit: number | undefined): Board {
+  if (!Number.isInteger(limit) || !(limit > 0) || board.data.archive.length <= limit) return board;
+  return update(board, { data: { archive: { $set: board.data.archive.slice(-limit) } } });
+}
+
 export class StateManager {
+  // History is shared only by panes of this file. Board mutations use structural sharing.
+  private history: Board[] = [];
+  private loading = 0;
+  private revision = 0;
+  undoVersion = 0;
+
+  clearHistory() {
+    this.history.length = 0;
+    this.undoVersion++;
+  }
+
+  get canUndo() {
+    return !this.loading && !this.hasError() && this.history.length > 0;
+  }
+
+  undo(version = this.undoVersion) {
+    if (!this.canUndo || version !== this.undoVersion) return;
+    const previous = this.history.pop();
+    this.undoVersion++;
+    this.setState(previous, true, false);
+  }
+
+  findTask(id: string) {
+    for (const [laneIndex, lane] of this.state.children.entries()) {
+      const index = lane.children.findIndex((item) => item.id === id);
+      if (index >= 0) return { path: [laneIndex, index], item: lane.children[index], lane };
+    }
+    return null;
+  }
+
   onEmpty: () => void;
   getGlobalSettings: () => KanbanSettings;
 
@@ -77,16 +113,22 @@ export class StateManager {
       this.viewSet.add(view);
     }
 
+    if (shouldParseData) {
+      this.clearHistory();
+      this.loading = ++this.revision;
+    }
+    const revision = this.revision;
     // This helps delay blocking the UI until the the loading indicator is displayed
     await new Promise((res) => activeWindow.setTimeout(res, 10));
 
     if (shouldParseData) {
-      await this.newBoard(view, data);
+      if (revision !== this.revision) return;
+      await this.newBoard(view, data, revision);
     } else {
       await view.prerender(this.state);
     }
 
-    view.populateViewState(this.state.data.settings);
+    if (this.state) view.populateViewState(this.state.data.settings);
   }
 
   unregisterView(view: KanbanView) {
@@ -107,12 +149,16 @@ export class StateManager {
     };
   }
 
-  async newBoard(view: KanbanView, md: string) {
+  async newBoard(view: KanbanView, md: string, revision = this.revision) {
     try {
       const board = this.getParsedBoard(md);
       await view.prerender(board);
+      if (revision !== this.revision) return;
+      this.loading = 0;
       this.setState(board, false);
     } catch (e) {
+      if (revision !== this.revision) return;
+      this.loading = 0;
       this.setError(e);
     }
   }
@@ -156,11 +202,37 @@ export class StateManager {
     }
   }
 
-  setState(state: Board | ((board: Board) => Board), shouldSave: boolean = true) {
+  applyArchiveLimit() {
+    if (!this.state || this.hasError() || this.loading) return;
+    const trimmed = limitArchive(this.state, this.getSetting('max-archive-size'));
+    if (trimmed !== this.state) {
+      this.clearHistory();
+      this.setState(trimmed, true, false);
+    }
+  }
+
+  setState(state: Board | ((board: Board) => Board), shouldSave = true, remember = true): boolean {
+    if (shouldSave && (this.loading || this.hasError())) {
+      new Notice(
+        bi('看板正在重新载入或存在错误，请稍后重试', 'Board reloading or invalid. Try again.')
+      );
+      return false;
+    }
+    const previous = this.state;
     try {
       const oldSettings = this.state?.data.settings;
-      const newState = typeof state === 'function' ? state(this.state) : state;
+      let newState = typeof state === 'function' ? state(this.state) : state;
+      if (previous === newState) return true;
       const newSettings = newState?.data.settings;
+      // Rotate the archive in the same transaction, so a single Undo restores both lists.
+      if (
+        shouldSave &&
+        remember &&
+        previous &&
+        newState.data.archive.length > previous.data.archive.length
+      ) {
+        newState = limitArchive(newState, this.getSetting('max-archive-size', newSettings));
+      }
 
       if (oldSettings && newSettings && shouldRefreshBoard(oldSettings, newSettings)) {
         this.state = update(this.state, {
@@ -184,6 +256,15 @@ export class StateManager {
 
       if (shouldSave) {
         this.saveToDisk();
+        if (remember && previous && oldSettings === newSettings) {
+          this.history.push(previous);
+          if (this.history.length > 30) this.history.shift();
+          this.undoVersion++;
+        } else if (remember) {
+          this.clearHistory();
+        }
+      } else if (this.hasError()) {
+        this.clearHistory();
       }
 
       this.stateReceivers.forEach((receiver) => receiver(this.state));
@@ -195,9 +276,13 @@ export class StateManager {
           }
         });
       }
+      return true;
     } catch (e) {
       console.error(e);
-      this.setError(e);
+      this.state = previous;
+      this.clearHistory();
+      new Notice(bi('无法应用更改，请重试', 'Could not apply changes. Please retry.'));
+      return false;
     }
   }
 
@@ -205,7 +290,7 @@ export class StateManager {
     const [state, setState] = useState(this.state);
 
     useEffect(() => {
-      this.stateReceivers.push((state) => setState(state));
+      this.stateReceivers.push(setState);
       setState(this.state);
       return () => {
         this.stateReceivers.remove(setState);
@@ -221,6 +306,7 @@ export class StateManager {
     useEffect(() => {
       const receiver = () => setState(this.getSetting(key));
 
+      receiver();
       if (this.settingsNotifiers.has(key)) {
         this.settingsNotifiers.get(key).push(receiver);
       } else {
@@ -254,8 +340,7 @@ export class StateManager {
     this.compiledSettings = {
       [frontmatterKey]: this.getSettingRaw(frontmatterKey, suppliedSettings) || 'board',
       'view-mode': this.getSettingRaw('view-mode', suppliedSettings) || 'board',
-      'hide-empty-swimlanes':
-        this.getSettingRaw('hide-empty-swimlanes', suppliedSettings) ?? true,
+      'hide-empty-swimlanes': this.getSettingRaw('hide-empty-swimlanes', suppliedSettings) ?? true,
       'timeline-scale': this.getSettingRaw('timeline-scale', suppliedSettings) || 'day',
       'priority-levels': sanitizePriorityConfig(
         this.getSettingRaw('priority-levels', suppliedSettings),
@@ -264,10 +349,8 @@ export class StateManager {
       'preset-tags': this.getSettingRaw('preset-tags', suppliedSettings) || [
         ...getDefaultPresetTags(getLocaleCode()),
       ],
-      'task-note-subfolder':
-        this.getSettingRaw('task-note-subfolder', suppliedSettings) ?? 'tasks',
-      'task-note-open-mode':
-        this.getSettingRaw('task-note-open-mode', suppliedSettings) || 'split',
+      'task-note-subfolder': this.getSettingRaw('task-note-subfolder', suppliedSettings) ?? 'tasks',
+      'task-note-open-mode': this.getSettingRaw('task-note-open-mode', suppliedSettings) || 'split',
       'date-format': dateFormat,
       'date-display-format': dateDisplayFormat,
       'date-time-display-format': dateDisplayFormat + ' ' + timeFormat,
@@ -428,20 +511,23 @@ export class StateManager {
     };
 
     const lanes = board.children.map((lane) => {
+      // A guessed status is not enough to bulk archive an unchecked task.
+      const done = lane.data.shouldMarkItemsComplete;
       return update(lane, {
         children: {
           $set: lane.children.filter((item) => {
             const isComplete = item.data.checked && item.data.checkChar === getTaskStatusDone();
-            if (lane.data.shouldMarkItemsComplete || isComplete) {
+            if (done || isComplete) {
               archived.push(item);
             }
 
-            return !isComplete && !lane.data.shouldMarkItemsComplete;
+            return !isComplete && !done;
           }),
         },
       });
     });
 
+    if (!archived.length) return;
     try {
       this.setState(
         update(board, {
@@ -450,9 +536,7 @@ export class StateManager {
           },
           data: {
             archive: {
-              $push: shouldAppendArchiveDate
-                ? await Promise.all(archived.map((item) => appendArchiveDate(item)))
-                : archived,
+              $push: shouldAppendArchiveDate ? archived.map(appendArchiveDate) : archived,
             },
           },
         })
@@ -497,8 +581,8 @@ export class StateManager {
   ) {
     const dateTrigger = (this.getSetting('date-trigger') as string) || defaultDateTrigger;
     const priorityLevels = this.getPriorityLevels();
-    this.setState((board) => {
-      const item = getEntityFromPath(board, path) as Item;
+    return this.setState((board) => {
+      const item = board.children[path[0]]?.children[path[1]];
       if (!item) return board;
 
       const nextTitleRaw = updateTaskRawTitle(
@@ -524,6 +608,13 @@ export class StateManager {
         });
       }
 
+      if (
+        nextTitleRaw === item.data.titleRaw &&
+        nextItem === item &&
+        updates.laneIndex === path[0]
+      ) {
+        return board;
+      }
       nextItem = this.updateItemContent(nextItem, nextTitleRaw);
 
       let nextBoard = updateParentEntity(board, path, {
@@ -541,7 +632,10 @@ export class StateManager {
           shouldMarkItemsComplete: l.data.shouldMarkItemsComplete,
         }));
         const srcLane = nextBoard.children[path[0]];
-        const srcIsDone = isCompletedLane(srcLane?.data.title, srcLane?.data.shouldMarkItemsComplete);
+        const srcIsDone = isCompletedLane(
+          srcLane?.data.title,
+          srcLane?.data.shouldMarkItemsComplete
+        );
         if (updates.completed && !srcIsDone) {
           const doneIdx = findCompletedLaneIndex(laneDescriptors);
           if (doneIdx >= 0 && doneIdx !== path[0]) {
@@ -562,8 +656,14 @@ export class StateManager {
       ) {
         const srcLane = nextBoard.children[path[0]];
         const destLane = nextBoard.children[targetLaneIndex];
-        const srcIsDone = isCompletedLane(srcLane?.data.title, srcLane?.data.shouldMarkItemsComplete);
-        const destIsDone = isCompletedLane(destLane.data.title, destLane.data.shouldMarkItemsComplete);
+        const srcIsDone = isCompletedLane(
+          srcLane?.data.title,
+          srcLane?.data.shouldMarkItemsComplete
+        );
+        const destIsDone = isCompletedLane(
+          destLane.data.title,
+          destLane.data.shouldMarkItemsComplete
+        );
         const destPath: Path = [targetLaneIndex, destLane.children.length];
         nextBoard = moveEntity(nextBoard, path, destPath, (entity: Item) => {
           if (updates.completed === undefined && srcIsDone !== destIsDone) {
@@ -646,8 +746,14 @@ export class StateManager {
 
       const srcLane = board.children[fromPath[0]];
       if (srcLane !== destLane) {
-        const srcIsDone = isCompletedLane(srcLane?.data.title, srcLane?.data.shouldMarkItemsComplete);
-        const destIsDone = isCompletedLane(destLane.data.title, destLane.data.shouldMarkItemsComplete);
+        const srcIsDone = isCompletedLane(
+          srcLane?.data.title,
+          srcLane?.data.shouldMarkItemsComplete
+        );
+        const destIsDone = isCompletedLane(
+          destLane.data.title,
+          destLane.data.shouldMarkItemsComplete
+        );
         if (destIsDone && !nextItem.data.checked) {
           nextItem = update(nextItem, {
             data: {
@@ -782,9 +888,7 @@ export class StateManager {
       const clean = decoded.split('#')[0].trim().replace(/^\.\//, '').replace(/\.md$/i, '');
       if (!clean) return false;
       return (
-        clean === deletedPathNoExt ||
-        clean === deletedRelativeNoExt ||
-        clean === deletedBasename
+        clean === deletedPathNoExt || clean === deletedRelativeNoExt || clean === deletedBasename
       );
     };
 
@@ -860,7 +964,7 @@ export class StateManager {
   addProjectNote(content: string) {
     const trimmed = content.trim();
     if (!trimmed) return;
-    this.setState((board) => {
+    return this.setState((board) => {
       if (!board) return board;
       const existing = board.data.notes || [];
       return update(board, {
@@ -873,44 +977,66 @@ export class StateManager {
     });
   }
 
-  updateProjectNote(noteIndex: number, content: string) {
-    const trimmed = content.trim();
-    if (!trimmed) return;
-    this.setState((board) => {
-      if (!board || !board.data.notes?.[noteIndex]) return board;
-      return update(board, {
-        data: {
-          notes: {
-            [noteIndex]: {
-              content: { $set: trimmed },
-            },
-          },
-        },
-      });
-    });
+  private noteIndex(expected: ProjectNote) {
+    const index = this.state.data.notes.findIndex(
+      (n) => n.id === expected.id && n.content === expected.content
+    );
+    if (index < 0)
+      new Notice(
+        bi('便签已变更，请核对后再操作', 'This note changed. Check it before continuing.')
+      );
+    return index;
   }
 
-  deleteProjectNote(noteIndex: number) {
-    this.setState((board) => {
-      if (!board || !board.data.notes?.[noteIndex]) return board;
-      return update(board, {
-        data: {
-          notes: {
-            $splice: [[noteIndex, 1]],
-          },
-        },
-      });
-    });
+  updateProjectNote(note: ProjectNote, content: string) {
+    const index = this.noteIndex(note);
+    if (index < 0 || !content.trim()) return false;
+    return this.setState((board) =>
+      update(board, {
+        data: { notes: { [index]: { content: { $set: content.trim() } } } },
+      })
+    );
   }
 
-  convertProjectNoteToTask(noteIndex: number, targetLaneIndex: number) {
-    this.setState((board) => {
-      if (!board) return board;
-      const note = board.data.notes?.[noteIndex];
-      const destLane = board.children[targetLaneIndex];
-      if (!note || !destLane) return board;
+  toggleNotePin(note: ProjectNote) {
+    const index = this.noteIndex(note);
+    if (index < 0) return false;
+    return this.setState((board) =>
+      update(board, {
+        data: { notes: { [index]: { pinned: { $set: !note.pinned } } } },
+      })
+    );
+  }
 
-      const destIsDone = isCompletedLane(destLane.data.title, destLane.data.shouldMarkItemsComplete);
+  deleteProjectNote(note: ProjectNote) {
+    const index = this.noteIndex(note);
+    if (index < 0) return false;
+    return this.setState((board) => update(board, { data: { notes: { $splice: [[index, 1]] } } }));
+  }
+
+  moveTaskToNotes(item: Item) {
+    const task = this.findTask(item.id);
+    if (!task || task.item.data.titleRaw !== item.data.titleRaw) return false;
+    const [laneIndex, index] = task.path;
+    const content = addBlockId(task.item.data.titleRaw, task.item).trim();
+    if (!content) return false;
+    return this.setState((board) =>
+      update(board, {
+        children: { [laneIndex]: { children: { $splice: [[index, 1]] } } },
+        data: { notes: { $unshift: [{ id: generateInstanceId(), content }] } },
+      })
+    );
+  }
+
+  convertProjectNoteToTask(note: ProjectNote, targetLaneIndex: number) {
+    const noteIndex = this.noteIndex(note);
+    const destLane = this.state.children[targetLaneIndex];
+    if (noteIndex < 0 || !destLane) return false;
+    return this.setState((board) => {
+      const destIsDone = isCompletedLane(
+        destLane.data.title,
+        destLane.data.shouldMarkItemsComplete
+      );
       const checkChar = destIsDone ? getTaskStatusDone() : ' ';
       const newTask = this.getNewItem(note.content, checkChar);
 
@@ -938,7 +1064,7 @@ export class StateManager {
       if (!lane || lane.children.length === 0) return board;
 
       const migrated = lane.children
-        .map((item) => item.data.titleRaw.trim())
+        .map((item) => addBlockId(item.data.titleRaw, item).trim())
         .filter(Boolean)
         .map((content) => ({ id: generateInstanceId(), content }));
 

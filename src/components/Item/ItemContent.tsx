@@ -1,3 +1,4 @@
+import { showFieldMenu } from './quickFields';
 import classcat from 'classcat';
 import { EditorView } from '@codemirror/view';
 import { memo } from 'preact/compat';
@@ -331,7 +332,7 @@ export const ItemContent = memo(function ItemContent({
           {hasPills && (
             <div className="kp-card-pills">
               {priority && (
-                <span
+                <button type="button" data-ignore-drag={true}
                   className={classcat([
                     'kp-pill',
                     'kp-priority-pill',
@@ -339,15 +340,14 @@ export const ItemContent = memo(function ItemContent({
                   ])}
                   onClick={(e) => {
                     if (!onOpenQuickEdit) return;
-                    e.stopPropagation();
-                    onOpenQuickEdit();
+                    showFieldMenu(e, stateManager, item, 'priority', onOpenQuickEdit);
                   }}
                 >
                   {priority}
-                </span>
+                </button>
               )}
               {hasIsoDate && (
-                <span
+                <button type="button" data-ignore-drag={true}
                   className={classcat([
                     'kp-pill',
                     'kp-date-pill',
@@ -362,13 +362,12 @@ export const ItemContent = memo(function ItemContent({
                   }
                   onClick={(e) => {
                     if (!onOpenQuickEdit) return;
-                    e.stopPropagation();
-                    onOpenQuickEdit();
+                    showFieldMenu(e, stateManager, item, 'date', onOpenQuickEdit);
                   }}
                 >
                   <Icon name="lucide-calendar" />
                   <span>{dateBadgeText}</span>
-                </span>
+                </button>
               )}
               <Tags tags={tags} searchQuery={searchQuery} />
             </div>

@@ -1,7 +1,7 @@
 import { Notice, TFile, TFolder, normalizePath } from 'obsidian';
 import { StateManager } from 'src/StateManager';
 import { applyTemplate } from 'src/components/helpers';
-import { Item } from 'src/components/types';
+import { Item, ProjectNote } from 'src/components/types';
 import { Path } from 'src/dnd/types';
 import { bi, getLocaleCode } from 'src/lang/helpers';
 import { defaultDateTrigger } from 'src/settingHelpers';
@@ -20,7 +20,10 @@ import {
 
 export type TaskNoteOpenMode = 'split' | 'tab';
 
-async function ensureFolderPath(stateManager: StateManager, folderPath: string): Promise<TFolder | null> {
+async function ensureFolderPath(
+  stateManager: StateManager,
+  folderPath: string
+): Promise<TFolder | null> {
   const normalized = normalizePath(folderPath);
   if (!normalized || normalized === '/') {
     return stateManager.app.vault.getRoot();
@@ -45,7 +48,10 @@ async function ensureFolderPath(stateManager: StateManager, folderPath: string):
   return created instanceof TFolder ? created : null;
 }
 
-function isLiveVaultFile(stateManager: StateManager, file: TFile | null | undefined): file is TFile {
+function isLiveVaultFile(
+  stateManager: StateManager,
+  file: TFile | null | undefined
+): file is TFile {
   if (!(file instanceof TFile)) return false;
   const live = stateManager.app.vault.getAbstractFileByPath(file.path);
   return live instanceof TFile;
@@ -85,19 +91,51 @@ export function getLinkedTaskNote(stateManager: StateManager, item: Item): TFile
   return resolveExistingLinkedFile(stateManager, item);
 }
 
-export function getLinkedProjectNote(stateManager: StateManager, noteContent: string): TFile | null {
+export function getLinkedProjectNote(
+  stateManager: StateManager,
+  noteContent: string
+): TFile | null {
   const target = extractStandaloneNoteLinkTarget(noteContent);
   if (!target) return null;
   const dest = stateManager.app.metadataCache.getFirstLinkpathDest(target, stateManager.file.path);
   return isLiveVaultFile(stateManager, dest) ? dest : null;
 }
 
-export async function createOrOpenProjectNoteDetail(params: {
+// Serialize repeated clicks on the same card without blocking unrelated files.
+const opening = new WeakMap<StateManager, Set<string>>();
+async function openOnce(manager: StateManager, key: string, run: () => Promise<TFile | null>) {
+  const pending = opening.get(manager) ?? new Set<string>();
+  opening.set(manager, pending);
+  if (pending.has(key)) return null;
+  pending.add(key);
+  try {
+    return await run();
+  } catch {
+    new Notice(
+      bi(
+        '无法打开详情，请检查文件路径与写入权限',
+        'Cannot open detail. Check the path and write permissions.'
+      )
+    );
+    return null;
+  } finally {
+    pending.delete(key);
+  }
+}
+
+export function createOrOpenProjectNoteDetail(params: {
   stateManager: StateManager;
-  noteIndex: number;
-  noteContent: string;
+  note: ProjectNote;
+}) {
+  return openOnce(params.stateManager, 'note:' + params.note.id, () => openProjectDetail(params));
+}
+
+async function openProjectDetail(params: {
+  stateManager: StateManager;
+  note: ProjectNote;
 }): Promise<TFile | null> {
-  const { stateManager, noteIndex, noteContent } = params;
+  const { stateManager, note } = params;
+  const noteContent = note.content;
   const openMode = (stateManager.getSetting('task-note-open-mode') as TaskNoteOpenMode) || 'split';
 
   const existingLinked = getLinkedProjectNote(stateManager, noteContent);
@@ -151,7 +189,10 @@ export async function createOrOpenProjectNoteDetail(params: {
     targetFile = existingAtPath;
     await openFileInPreferredLeaf(stateManager, targetFile, openMode);
     new Notice(
-      bi(`已关联已有便签文档：${targetFile.basename}`, `Linked existing note: ${targetFile.basename}`)
+      bi(
+        `已关联已有便签文档：${targetFile.basename}`,
+        `Linked existing note: ${targetFile.basename}`
+      )
     );
   } else {
     const initialContent = buildDefaultProjectNoteContent({
@@ -161,7 +202,9 @@ export async function createOrOpenProjectNoteDetail(params: {
 
     targetFile = await stateManager.app.vault.create(targetFilePath, initialContent);
     await openFileInPreferredLeaf(stateManager, targetFile, openMode);
-    new Notice(bi(`已创建便签详情文档：${targetFile.path}`, `Created note detail: ${targetFile.path}`));
+    new Notice(
+      bi(`已创建便签详情文档：${targetFile.path}`, `Created note detail: ${targetFile.path}`)
+    );
   }
 
   const markdownLink = stateManager.app.fileManager.generateMarkdownLink(
@@ -171,19 +214,25 @@ export async function createOrOpenProjectNoteDetail(params: {
     displayAlias
   );
   const nextContent = linkProjectNoteContent(noteContent, markdownLink);
-  stateManager.updateProjectNote(noteIndex, nextContent);
+  if (!stateManager.getAView() || !stateManager.updateProjectNote(note, nextContent)) return null;
 
   return targetFile;
 }
 
-export async function createOrOpenTaskDetailNote(params: {
+interface TaskDetailRequest {
   stateManager: StateManager;
   boardModifiers: BoardModifiers;
   item: Item;
   path: Path;
   laneTitle?: string;
-}): Promise<TFile | null> {
-  const { stateManager, boardModifiers, item, path, laneTitle } = params;
+}
+
+export function createOrOpenTaskDetailNote(params: TaskDetailRequest) {
+  return openOnce(params.stateManager, 'task:' + params.item.id, () => openTaskDetail(params));
+}
+
+async function openTaskDetail(params: TaskDetailRequest): Promise<TFile | null> {
+  const { stateManager, boardModifiers, item, laneTitle } = params;
   const openMode = (stateManager.getSetting('task-note-open-mode') as TaskNoteOpenMode) || 'split';
 
   // 1. If already linked to an existing Markdown note, open it directly
@@ -252,7 +301,10 @@ export async function createOrOpenTaskDetailNote(params: {
     targetFile = existingAtPath;
     await openFileInPreferredLeaf(stateManager, targetFile, openMode);
     new Notice(
-      bi(`已关联已有详情文档：${targetFile.basename}`, `Linked existing task note: ${targetFile.basename}`)
+      bi(
+        `已关联已有详情文档：${targetFile.basename}`,
+        `Linked existing task note: ${targetFile.basename}`
+      )
     );
   } else {
     const initialContent = newNoteTemplatePath
@@ -286,13 +338,24 @@ export async function createOrOpenTaskDetailNote(params: {
     undefined,
     cleanFileName
   );
+  const current = stateManager.findTask(item.id);
+  if (!stateManager.getAView() || !current || current.item.data.titleRaw !== item.data.titleRaw) {
+    new Notice(bi('原任务已变更，未写入详情链接', 'Task changed. Detail link was not applied.'));
+    return null;
+  }
   const nextTitleRaw = linkTaskTitleInRawTitle(
-    item.data.titleRaw,
+    current.item.data.titleRaw,
     markdownLink,
     dateTrigger,
     priorityLevels
   );
-  boardModifiers.updateItem(path, stateManager.updateItemContent(item, nextTitleRaw));
+  if (
+    !boardModifiers.updateItem(
+      current.path,
+      stateManager.updateItemContent(current.item, nextTitleRaw)
+    )
+  )
+    return null;
 
   return targetFile;
 }

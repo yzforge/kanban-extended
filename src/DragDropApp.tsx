@@ -1,3 +1,4 @@
+import { isCompletedLane } from 'src/helpers/taskMetadata';
 import classcat from 'classcat';
 import update from 'immutability-helper';
 import { JSX, createPortal, memo, useCallback, useMemo } from 'preact/compat';
@@ -54,7 +55,7 @@ export function DragDropApp({ win, plugin }: { win: Window; plugin: KanbanPlugin
         try {
           const items: Item[] = data.content.map((title: string) => {
             let item = stateManager.getNewItem(title, ' ');
-            const isComplete = !!destinationParent?.data?.shouldMarkItemsComplete;
+            const isComplete = isCompletedLane(destinationParent?.data?.title, destinationParent?.data?.shouldMarkItemsComplete);
 
             if (isComplete) {
               item = update(item, { data: { checkChar: { $set: getTaskStatusPreDone() } } });
@@ -70,10 +71,10 @@ export function DragDropApp({ win, plugin }: { win: Window; plugin: KanbanPlugin
             return update(item, {
               data: {
                 checked: {
-                  $set: !!destinationParent?.data?.shouldMarkItemsComplete,
+                  $set: isComplete,
                 },
                 checkChar: {
-                  $set: destinationParent?.data?.shouldMarkItemsComplete
+                  $set: isComplete
                     ? getTaskStatusDone()
                     : ' ',
                 },
@@ -191,7 +192,7 @@ export function DragDropApp({ win, plugin }: { win: Window; plugin: KanbanPlugin
         const entity = getEntityFromPath(sourceBoard, dragPath);
         let replacementEntity: Nestable;
 
-        destinationStateManager.setState((destinationBoard) => {
+        const inserted = destinationStateManager.setState((destinationBoard) => {
           if (inDropArea) {
             const parent = getEntityFromPath(destinationStateManager.state, dropPath);
             const shouldAppend =
@@ -239,6 +240,9 @@ export function DragDropApp({ win, plugin }: { win: Window; plugin: KanbanPlugin
           }
         });
 
+        // Undoing one half of a cross-file move could duplicate or lose the card.
+        if (!inserted) return sourceBoard;
+        destinationStateManager.clearHistory();
         if (entity.type === DataTypes.Lane) {
           const collapsedState = sourceView.getViewState('list-collapse');
           const op = (collapsedState: boolean[]) => {
@@ -255,6 +259,7 @@ export function DragDropApp({ win, plugin }: { win: Window; plugin: KanbanPlugin
           return removeEntity(sourceBoard, dragPath, replacementEntity);
         }
       });
+      sourceStateManager.clearHistory();
     },
     [views]
   );

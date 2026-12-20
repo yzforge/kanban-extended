@@ -2,6 +2,7 @@ import classcat from 'classcat';
 import { memo, useEffect, useMemo, useState } from 'preact/compat';
 import { StateManager } from 'src/StateManager';
 import {
+  findCompletedLaneIndex,
   formatDateBadgeText,
   getPriorityToneClass,
   getSemanticTagTone,
@@ -31,9 +32,7 @@ export const ArchiveModal = memo(function ArchiveModal({
 
   const defaultLaneIndex = useMemo(() => {
     if (!lanes.length) return 0;
-    const completedIdx = lanes.findIndex(
-      (l) => l.data.shouldMarkItemsComplete || /^(已完成|完成|done|completed)$/i.test(l.data.title.trim())
-    );
+    const completedIdx = findCompletedLaneIndex(lanes.map((l) => l.data));
     return completedIdx >= 0 ? completedIdx : lanes.length - 1;
   }, [lanes]);
 

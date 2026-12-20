@@ -110,7 +110,7 @@ export const LaneHeader = memo(function LaneHeader({
   const [editState, setEditState] = useState<EditState>(EditingState.cancel);
   const lanePath = useNestedEntityPath(laneIndex);
 
-  const { boardModifiers, openTaskModal } = useContext(KanbanContext);
+  const { stateManager, boardModifiers, openTaskModal } = useContext(KanbanContext);
   const { settingsMenu, confirmAction, setConfirmAction } = useSettingsMenu({
     setEditState,
     path: lanePath,
@@ -204,6 +204,9 @@ export const LaneHeader = memo(function LaneHeader({
             switch (confirmAction) {
               case 'archive':
                 boardModifiers.archiveLane(lanePath);
+                break;
+              case 'notes':
+                stateManager.moveLaneItemsToNotes(laneIndex);
                 break;
               case 'archive-items':
                 boardModifiers.archiveLaneItems(lanePath);

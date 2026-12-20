@@ -1,5 +1,5 @@
 import update from 'immutability-helper';
-import { Menu, Notice, Platform } from 'obsidian';
+import { Menu, Platform } from 'obsidian';
 import { Dispatch, StateUpdater, useContext, useEffect, useMemo, useState } from 'preact/hooks';
 import { Path } from 'src/dnd/types';
 import { defaultSort } from 'src/helpers/util';
@@ -11,9 +11,10 @@ import { KanbanContext } from '../context';
 import { c, generateInstanceId } from '../helpers';
 import { EditState, Lane, LaneSort, LaneTemplate } from '../types';
 
-export type LaneAction = 'delete' | 'archive' | 'archive-items' | null;
+export type LaneAction = 'delete' | 'archive' | 'archive-items' | 'notes' | null;
 
 const actionLabels = {
+  notes: { description: '', confirm: bi('迁入便签', 'Move to notes') },
   delete: {
     description: t('Are you sure you want to delete this list and all its cards?'),
     confirm: t('Yes, delete list'),
@@ -47,13 +48,15 @@ export function ConfirmAction({ action, cancel, onAction, lane }: ConfirmActionP
 
   return (
     <div className={c('action-confirm-wrapper')}>
-      <div className={c('action-confirm-text')}>{actionLabels[action].description}</div>
+      <div className={c('action-confirm-text')}>{action === 'notes'
+        ? bi('将整列 ' + lane.children.length + ' 张卡片转为便签？完成状态将移除。', 'Move all ' + lane.children.length + ' cards to notes? Completion status will be removed.')
+        : actionLabels[action].description}</div>
       <div>
         <button onClick={onAction} className={c('confirm-action-button')}>
           {actionLabels[action].confirm}
         </button>
         <button onClick={cancel} className={c('cancel-action-button')}>
-          Cancel
+          {t("Cancel")}
         </button>
       </div>
     </div>
@@ -107,17 +110,7 @@ export function useSettingsMenu({ setEditState, path, lane }: UseSettingsMenuPar
         item
           .setIcon('lucide-sticky-note')
           .setTitle(bi('迁入项目便签', 'Move cards to project notes'))
-          .onClick(() => {
-            const count = lane.children.length;
-            const laneIdx = path[path.length - 1];
-            stateManager.moveLaneItemsToNotes(laneIdx);
-            new Notice(
-              bi(
-                `已将 ${count} 条内容迁入「项目便签」`,
-                `Moved ${count} items to Project Notes`
-              )
-            );
-          });
+          .onClick(() => setConfirmAction('notes'));
       });
     }
 

@@ -1,17 +1,15 @@
 import classcat from 'classcat';
-import { Notice } from 'obsidian';
-import { memo, useEffect, useMemo, useRef, useState } from 'preact/compat';
+import { Menu, Notice } from 'obsidian';
+import { memo, useMemo, useRef } from 'preact/compat';
 import { StateManager } from 'src/StateManager';
 import { getSemanticStatusTone, isCompletedLane } from 'src/helpers/taskMetadata';
-import {
-  createOrOpenProjectNoteDetail,
-  getLinkedProjectNote,
-} from 'src/helpers/taskNoteService';
+import { createOrOpenProjectNoteDetail, getLinkedProjectNote } from 'src/helpers/taskNoteService';
 import { bi } from 'src/lang/helpers';
 
 import { Icon } from '../Icon/Icon';
 import { MarkdownRenderer } from '../MarkdownRenderer/MarkdownRenderer';
-import { Board } from '../types';
+import { useSessionState } from '../session';
+import { Board, ProjectNote } from '../types';
 
 export interface NotesViewProps {
   boardData: Board;
@@ -29,7 +27,9 @@ export const NotesView = memo(function NotesView({
 
   const defaultTargetLaneIndex = useMemo(() => {
     if (!lanes.length) return 0;
-    const todoIdx = lanes.findIndex((l) => getSemanticStatusTone(l.data.title) === 'todo');
+    const todoIdx = lanes.findIndex(
+      (l) => getSemanticStatusTone(l.data.title) === 'todo' && !l.data.shouldMarkItemsComplete
+    );
     if (todoIdx >= 0) return todoIdx;
     const activeIdx = lanes.findIndex(
       (l) => !isCompletedLane(l.data.title, l.data.shouldMarkItemsComplete)
@@ -37,51 +37,42 @@ export const NotesView = memo(function NotesView({
     return activeIdx >= 0 ? activeIdx : 0;
   }, [lanes]);
 
-  const [draft, setDraft] = useState('');
-  const [targetLaneIndex, setTargetLaneIndex] = useState<number>(defaultTargetLaneIndex);
-  const [editingIndex, setEditingIndex] = useState<number | null>(null);
-  const [editingText, setEditingText] = useState('');
+  const [draft, setDraft] = useSessionState('notes.new', '');
+  const [editing, setEditing] = useSessionState<ProjectNote | null>('notes.edit', null);
+  const [editingText, setEditingText] = useSessionState('notes.text', '');
   const draftRef = useRef<HTMLTextAreaElement>(null);
-
-  useEffect(() => {
-    if (editingIndex === null) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        setEditingIndex(null);
-        setEditingText('');
-      }
-    };
-    activeWindow.addEventListener('keydown', onKeyDown, true);
-    return () => activeWindow.removeEventListener('keydown', onKeyDown, true);
-  }, [editingIndex]);
-
-  const safeLaneIndex = Math.max(0, Math.min(targetLaneIndex, Math.max(0, lanes.length - 1)));
-
+  const cancel = () => {
+    setEditing(null);
+    setEditingText('');
+  };
   const filteredNotes = useMemo(() => {
     const query = searchQuery.trim().toLocaleLowerCase();
-    const mapped = notes.map((note, realIndex) => ({ note, realIndex }));
-    if (!query) return mapped;
-    return mapped.filter(({ note }) => note.content.toLocaleLowerCase().includes(query));
+    return notes
+      .filter((note) => note.content.toLocaleLowerCase().includes(query))
+      .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
   }, [notes, searchQuery]);
+
+  const convert = (note: ProjectNote, laneId: string) => {
+    const index = stateManager.state.children.findIndex((l) => l.id === laneId);
+    if (index < 0) return;
+    const name = stateManager.state.children[index].data.title;
+    if (stateManager.convertProjectNoteToTask(note, index)) {
+      new Notice(bi('已转为任务并移入「' + name + '」', 'Converted to task in ' + name));
+    }
+  };
 
   const handleAddNote = () => {
     const trimmed = draft.trim();
     if (!trimmed) return;
-    stateManager.addProjectNote(trimmed);
+    if (!stateManager.addProjectNote(trimmed)) return;
     setDraft('');
     draftRef.current?.focus();
   };
 
-  const handleSaveEdit = (realIdx: number) => {
-    const trimmed = editingText.trim();
-    if (trimmed) {
-      stateManager.updateProjectNote(realIdx, trimmed);
-    }
-    setEditingIndex(null);
-    setEditingText('');
+  const handleSaveEdit = () => {
+    if (editing && stateManager.updateProjectNote(editing, editingText)) cancel();
   };
+  const hiddenEdit = editing && !filteredNotes.some((note) => note.id === editing.id);
 
   return (
     <div className="kp-notes-view" data-ignore-drag={true}>
@@ -91,9 +82,7 @@ export const NotesView = memo(function NotesView({
           <div className="kp-notes-composer-top">
             <div className="kp-notes-composer-heading">
               <Icon name="lucide-sticky-note" />
-              <span>
-                {bi('项目便签与想法', 'Project Notes & Ideas')}
-              </span>
+              <span>{bi('项目便签与想法', 'Project Notes & Ideas')}</span>
               <span className="kp-notes-composer-subtitle">
                 {bi(
                   '记录踩坑备忘、架构思路与灵感，不计入任务进度；长内容或需贴图可一键创建独立详情文档',
@@ -101,24 +90,6 @@ export const NotesView = memo(function NotesView({
                 )}
               </span>
             </div>
-            {lanes.length > 0 && (
-              <div className="kp-notes-target-inline">
-                <span className="kp-notes-target-label">
-                  {bi('转为任务放入:', 'Convert to:')}
-                </span>
-                <select
-                  className="kp-archive-select dropdown"
-                  value={safeLaneIndex}
-                  onChange={(e) => setTargetLaneIndex(Number((e.target as HTMLSelectElement).value))}
-                >
-                  {lanes.map((lane, idx) => (
-                    <option key={lane.id} value={idx}>
-                      {lane.data.title}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
           </div>
 
           <div className="kp-notes-composer-input-row">
@@ -151,7 +122,25 @@ export const NotesView = memo(function NotesView({
           </div>
         </div>
 
-        {/* Multi-column card wall */}
+        {hiddenEdit && (
+          <div className="kp-note-edit-box">
+            <span>
+              {bi(
+                '便签已移除或被筛选隐藏，草稿已保留。',
+                'Note removed or filtered. Draft retained.'
+              )}
+            </span>
+            <textarea className="kp-notes-textarea" readOnly value={editingText} />
+            <button
+              onClick={() => {
+                if (stateManager.addProjectNote(editingText)) cancel();
+              }}
+            >
+              {bi('另存为新便签', 'Save as new note')}
+            </button>
+            <button onClick={cancel}>{bi('放弃草稿', 'Discard draft')}</button>
+          </div>
+        )}
         {notes.length === 0 ? (
           <div className="kp-notes-empty">
             <Icon name="lucide-sticky-note" />
@@ -167,14 +156,12 @@ export const NotesView = memo(function NotesView({
           <div className="kp-notes-empty">
             <Icon name="lucide-search" />
             <div>{bi('没有匹配的便签', 'No matching notes')}</div>
-            <p>
-              {bi('尝试调整上方搜索关键字。', 'Try adjusting your search query.')}
-            </p>
+            <p>{bi('尝试调整上方搜索关键字。', 'Try adjusting your search query.')}</p>
           </div>
         ) : (
           <div className="kp-notes-grid">
-            {filteredNotes.map(({ note, realIndex }) => {
-              const isEditingThis = editingIndex === realIndex;
+            {filteredNotes.map((note) => {
+              const isEditingThis = editing?.id === note.id;
               const linkedFile = getLinkedProjectNote(stateManager, note.content);
               return (
                 <article
@@ -190,9 +177,14 @@ export const NotesView = memo(function NotesView({
                         value={editingText}
                         onInput={(e) => setEditingText((e.target as HTMLTextAreaElement).value)}
                         onKeyDown={(e) => {
+                          if (e.isComposing) return;
+                          if (e.key === 'Escape') {
+                            e.stopPropagation();
+                            cancel();
+                          }
                           if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
                             e.preventDefault();
-                            handleSaveEdit(realIndex);
+                            handleSaveEdit();
                           }
                         }}
                       />
@@ -200,10 +192,7 @@ export const NotesView = memo(function NotesView({
                         <button
                           type="button"
                           className="kp-btn-secondary kp-btn-sm"
-                          onClick={() => {
-                            setEditingIndex(null);
-                            setEditingText('');
-                          }}
+                          onClick={cancel}
                         >
                           {bi('取消', 'Cancel')}
                         </button>
@@ -211,7 +200,7 @@ export const NotesView = memo(function NotesView({
                           type="button"
                           className="kp-btn-primary kp-btn-sm mod-cta"
                           disabled={!editingText.trim()}
-                          onClick={() => handleSaveEdit(realIndex)}
+                          onClick={() => handleSaveEdit()}
                         >
                           {bi('保存', 'Save')}
                         </button>
@@ -228,26 +217,44 @@ export const NotesView = memo(function NotesView({
                       </div>
                       <div className="kp-note-card-actions">
                         {lanes.length > 0 && (
-                          <button
-                            type="button"
-                            className="kp-note-convert-btn"
-                            aria-label={bi('转为正式任务', 'Convert to task')}
-                            onClick={() => {
-                              const laneName = lanes[safeLaneIndex]?.data.title || '';
-                              stateManager.convertProjectNoteToTask(realIndex, safeLaneIndex);
-                              new Notice(
-                                bi(
-                                  `已转为任务并移入「${laneName}」`,
-                                  `Converted to task in "${laneName}"`
-                                )
-                              );
-                            }}
-                          >
-                            <Icon name="lucide-arrow-right-circle" />
-                            <span>{bi('转为任务', 'To task')}</span>
-                          </button>
+                          <div className="kp-convert-group">
+                            <button
+                              type="button"
+                              className="kp-note-convert-btn"
+                              title={lanes[defaultTargetLaneIndex].data.title}
+                              onClick={() => convert(note, lanes[defaultTargetLaneIndex].id)}
+                            >
+                              <Icon name="lucide-arrow-right-circle" />
+                              {bi('转为任务', 'To task')}
+                            </button>
+                            <button
+                              className="clickable-icon"
+                              aria-label={bi('选择目标列', 'Choose list')}
+                              onClick={(e) => {
+                                const menu = new Menu();
+                                lanes.forEach((lane) =>
+                                  menu.addItem((i) =>
+                                    i
+                                      .setTitle(lane.data.title)
+                                      .onClick(() => convert(note, lane.id))
+                                  )
+                                );
+                                menu.showAtMouseEvent(e);
+                              }}
+                            >
+                              <Icon name="lucide-chevron-down" />
+                            </button>
+                          </div>
                         )}
                         <div className="kp-note-icon-actions">
+                          <button
+                            className="kp-note-icon-btn clickable-icon"
+                            aria-pressed={!!note.pinned}
+                            aria-label={note.pinned ? bi('取消置顶', 'Unpin') : bi('置顶', 'Pin')}
+                            onClick={() => stateManager.toggleNotePin(note)}
+                          >
+                            <Icon name={note.pinned ? 'lucide-pin-off' : 'lucide-pin'} />
+                          </button>
                           <button
                             type="button"
                             className={classcat([
@@ -257,13 +264,15 @@ export const NotesView = memo(function NotesView({
                             aria-label={
                               linkedFile
                                 ? bi('打开便签详情文档', 'Open detail note')
-                                : bi('创建便签详情文档（适合写长文/贴图）', 'Create detail note (.md)')
+                                : bi(
+                                    '创建便签详情文档（适合写长文/贴图）',
+                                    'Create detail note (.md)'
+                                  )
                             }
                             onClick={() => {
                               void createOrOpenProjectNoteDetail({
                                 stateManager,
-                                noteIndex: realIndex,
-                                noteContent: note.content,
+                                note,
                               });
                             }}
                           >
@@ -274,7 +283,16 @@ export const NotesView = memo(function NotesView({
                             className="kp-note-icon-btn clickable-icon"
                             aria-label={bi('编辑便签', 'Edit note')}
                             onClick={() => {
-                              setEditingIndex(realIndex);
+                              if (editing && editing.content !== editingText) {
+                                new Notice(
+                                  bi(
+                                    '请先保存或取消当前编辑',
+                                    'Save or cancel the current edit first.'
+                                  )
+                                );
+                                return;
+                              }
+                              setEditing(note);
                               setEditingText(note.content);
                             }}
                           >
@@ -284,7 +302,7 @@ export const NotesView = memo(function NotesView({
                             type="button"
                             className="kp-note-icon-btn is-danger clickable-icon"
                             aria-label={bi('删除便签', 'Delete note')}
-                            onClick={() => stateManager.deleteProjectNote(realIndex)}
+                            onClick={() => stateManager.deleteProjectNote(note)}
                           >
                             <Icon name="lucide-trash-2" />
                           </button>

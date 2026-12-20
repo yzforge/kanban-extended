@@ -6,6 +6,7 @@ import {
   SortDirection,
   SortableTaskRow,
   TableSortField,
+  keepTableOrder,
   sortTaskRows,
 } from 'src/helpers/tableAndTimeline';
 import {
@@ -83,8 +84,10 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
     return mergeBoardAndPresetTags(sortedBoard, presetTags, priorityLevels);
   }, [boardData, presetTags, priorityLevels]);
 
+  const [editOrder, setEditOrder] = useState<string[] | null>(null);
   const handleHeaderSort = useCallback(
     (field: TableSortField) => {
+      setEditOrder(null);
       if (sortField !== field) {
         setSortField(field);
         setSortDir('asc');
@@ -124,8 +127,10 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
       });
     });
 
-    return sortTaskRows(flat, sortField, sortDir, priorityLevels);
-  }, [lanes, search, dateTrigger, sortField, sortDir, priorityLevels]);
+    return sortField === 'none'
+      ? keepTableOrder(flat, editOrder)
+      : sortTaskRows(flat, sortField, sortDir, priorityLevels);
+  }, [lanes, search, dateTrigger, sortField, sortDir, priorityLevels, editOrder]);
 
   // Follow the item, not the old row number, when a status edit reorders the table.
   const [moved, setMoved] = useState<{ id: string; focus: boolean } | null>(null);
@@ -138,7 +143,7 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
       if (moved.focus) row.querySelector<HTMLElement>('.kp-status-select')?.focus({ preventScroll: true });
       row.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
-    const timer = window.setTimeout(() => setMoved(null), row ? 1400 : 3500);
+    const timer = window.setTimeout(() => setMoved(null), row ? 2200 : 3500);
     return () => window.clearTimeout(timer);
   }, [moved]);
 
@@ -485,6 +490,7 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
                           if (nextLaneIndex !== row.laneIndex) {
                             const focus = e.currentTarget.ownerDocument.activeElement === e.currentTarget;
                             if (stateManager.updateItemMetadata(path, { laneIndex: nextLaneIndex })) {
+                              if (sortField === 'none') setEditOrder(rows.map((r) => r.item.id));
                               setMoved({ id: row.item.id, focus });
                             }
                           }

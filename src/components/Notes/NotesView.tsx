@@ -1,6 +1,7 @@
 import classcat from 'classcat';
 import { Menu, Notice } from 'obsidian';
 import { memo, useMemo, useRef } from 'preact/compat';
+import { handleNoteKey } from 'src/helpers/noteKeys';
 import { StateManager } from 'src/StateManager';
 import { getSemanticStatusTone, isCompletedLane } from 'src/helpers/taskMetadata';
 import { createOrOpenProjectNoteDetail, getLinkedProjectNote } from 'src/helpers/taskNoteService';
@@ -61,6 +62,7 @@ export const NotesView = memo(function NotesView({
     }
   };
 
+  const keyHint = bi('Enter 保存 · Shift + Enter 换行', 'Enter to save · Shift + Enter for a new line');
   const handleAddNote = () => {
     const trimmed = draft.trim();
     if (!trimmed) return;
@@ -99,16 +101,12 @@ export const NotesView = memo(function NotesView({
               rows={2}
               value={draft}
               placeholder={bi(
-                '随手记一条备忘、踩坑记录或想法（支持 Markdown，Cmd/Ctrl + Enter 保存）...',
-                'Jot down a memo, pitfall, or idea (Markdown supported, Cmd/Ctrl + Enter to save)...'
+                '写下备忘或想法，支持 Markdown…',
+                'Jot down a memo or idea in Markdown…'
               )}
               onInput={(e) => setDraft((e.target as HTMLTextAreaElement).value)}
-              onKeyDown={(e) => {
-                if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-                  e.preventDefault();
-                  handleAddNote();
-                }
-              }}
+              aria-label={bi('新便签', 'New note')}
+              onKeyDown={(e) => handleNoteKey(e, handleAddNote)}
             />
             <button
               type="button"
@@ -120,6 +118,7 @@ export const NotesView = memo(function NotesView({
               <span>{bi('添加便签', 'Add note')}</span>
             </button>
           </div>
+          <div className="kp-note-keys">{keyHint}</div>
         </div>
 
         {hiddenEdit && (
@@ -176,18 +175,10 @@ export const NotesView = memo(function NotesView({
                         autoFocus
                         value={editingText}
                         onInput={(e) => setEditingText((e.target as HTMLTextAreaElement).value)}
-                        onKeyDown={(e) => {
-                          if (e.isComposing) return;
-                          if (e.key === 'Escape') {
-                            e.stopPropagation();
-                            cancel();
-                          }
-                          if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-                            e.preventDefault();
-                            handleSaveEdit();
-                          }
-                        }}
+                        aria-label={bi('编辑便签', 'Edit note')}
+                        onKeyDown={(e) => handleNoteKey(e, handleSaveEdit, cancel)}
                       />
+                      <div className="kp-note-keys">{keyHint}</div>
                       <div className="kp-note-edit-actions">
                         <button
                           type="button"

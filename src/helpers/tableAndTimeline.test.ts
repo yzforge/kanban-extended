@@ -6,6 +6,7 @@ import {
   computeTimelineRange,
   getMondayOfWeek,
   getTimelineBarGeometry,
+  keepTableOrder,
   sortTaskRows,
 } from './tableAndTimeline.ts';
 
@@ -197,4 +198,15 @@ describe('timeline range, bar geometry, and drag date math', () => {
       { startDateStr: '2026-12-16', dueDateStr: '2026-12-19' }
     );
   });
+});
+
+it('keeps editing positions but uses live paths and respects changed result sets', () => {
+  const current = [{ item: { id: 'b' }, laneIndex: 0 }, { item: { id: 'a' }, laneIndex: 2 }];
+  const ids = ['a', 'b'];
+  const ordered = keepTableOrder(current, ids);
+  assert.equal(ordered[0], current[1]);
+  assert.equal(ordered[0].laneIndex, 2);
+  assert.equal(keepTableOrder(current, null), current);
+  assert.equal(keepTableOrder(current, ['a', 'c']), current);
+  assert.deepEqual(keepTableOrder([current[0]], ids), [current[0]]);
 });

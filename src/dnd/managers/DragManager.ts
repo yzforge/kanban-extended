@@ -1,4 +1,6 @@
 import EventEmitter from 'eventemitter3';
+import { Notice } from 'obsidian';
+import { bi } from 'src/lang/helpers';
 import { RefObject, useCallback, useContext, useRef } from 'preact/compat';
 import { StateManager } from 'src/StateManager';
 import { handleDragOrPaste } from 'src/components/Item/helpers';
@@ -142,6 +144,12 @@ export class DragManager {
   }
 
   dragEnd(cancel = false) {
+    if (!cancel && !this.primaryIntersection && this.dragEntity?.getData().type === 'item') {
+      new Notice(bi(
+        '未移到有效落点。请将卡片拖到目标列的插入线处，或用卡片菜单移动。',
+        'No drop target. Drop on an insertion line or move the card from its menu.'
+      ), 3000);
+    }
     if (cancel && this.primaryIntersection) {
       this.emitter.emit('dragLeave', this.getDragEventData(), this.primaryIntersection.entityId);
       this.primaryIntersection = undefined;

@@ -19,7 +19,7 @@ import {
 } from 'src/helpers/tableAndTimeline';
 import {
   PriorityLevel,
-  isCompletedLane, scheduleRange,
+  isCompletedLane, scheduleOptions,
   addIsoDays,
   diffIsoDays,
   formatDateBadgeText,
@@ -86,6 +86,7 @@ export const TimelineView = memo(function TimelineView({
   const { boardModifiers, openTaskModal, view } = useContext(KanbanContext);
   const search = useContext(SearchContext);
 
+  const options = scheduleOptions(todayIso, getLocaleCode());
   const [unscheduledOpen, setUnscheduledOpen] = useSessionState('timeline.open', true);
   const [activeDrag, setActiveDrag] = useState<ActiveBarDrag | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -690,17 +691,14 @@ export const TimelineView = memo(function TimelineView({
                     aria-label={bi('快速排期','Schedule')}
                     onChange={e => {
                       const input = e.currentTarget;
-                      const preset = input.value;
+                      const option = options.find((entry) => entry.preset === input.value);
                       input.value = '';
-                      if (preset === 'today' || preset === 'tomorrow' || preset === 'week' || preset === 'next') {
-                        stateManager.updateItemMetadata(path, scheduleRange(todayIso, preset));
-                      }
+                      if (option) stateManager.updateItemMetadata(path, option.range);
                     }}>
                     <option value="" disabled>{bi('快速排期', 'Schedule')}</option>
-                    <option value="today">{bi('今天','Today')}</option>
-                    <option value="tomorrow">{bi('明天','Tomorrow')}</option>
-                    <option value="week">{bi('本周','This week')}</option>
-                    <option value="next">{bi('下周','Next week')}</option>
+                    {options.map(({ preset, label }) => (
+                      <option key={preset} value={preset}>{label}</option>
+                    ))}
                   </select>
                   {openTaskModal && (
                     <button

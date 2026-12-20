@@ -14,6 +14,7 @@ import { Path } from './dnd/types';
 import { getEntityFromPath, moveEntity, updateParentEntity } from './dnd/util/data';
 import {
   PriorityConfigItem,
+  TaskMetadataUpdate,
   PriorityLevel,
   extractStandaloneNoteLinkTarget,
   findCompletedLaneIndex,
@@ -569,15 +570,7 @@ export class StateManager {
 
   updateItemMetadata(
     path: Path,
-    updates: {
-      titleFirstLine?: string;
-      laneIndex?: number;
-      priority?: PriorityLevel | null;
-      startDateStr?: string | null;
-      dueDateStr?: string | null;
-      tags?: string[];
-      completed?: boolean;
-    }
+    updates: TaskMetadataUpdate & { laneIndex?: number; completed?: boolean }
   ) {
     const dateTrigger = (this.getSetting('date-trigger') as string) || defaultDateTrigger;
     const priorityLevels = this.getPriorityLevels();
@@ -587,13 +580,7 @@ export class StateManager {
 
       const nextTitleRaw = updateTaskRawTitle(
         item.data.titleRaw,
-        {
-          titleFirstLine: updates.titleFirstLine,
-          priority: updates.priority,
-          startDateStr: updates.startDateStr,
-          dueDateStr: updates.dueDateStr,
-          tags: updates.tags,
-        },
+        updates,
         dateTrigger,
         priorityLevels
       );

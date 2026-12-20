@@ -16,6 +16,7 @@ import {
   sanitizeLinkDisplayAlias,
   sanitizeProjectNoteFileName,
   sanitizeTaskNoteFileName,
+  taskBody,
 } from './taskMetadata';
 
 export type TaskNoteOpenMode = 'split' | 'tab';
@@ -310,6 +311,7 @@ async function openTaskDetail(params: TaskDetailRequest): Promise<TFile | null> 
     const initialContent = newNoteTemplatePath
       ? ''
       : buildDefaultTaskNoteContent({
+          body: taskBody(item.data.titleRaw),
           title: cleanFileName,
           boardBasename: stateManager.file.basename,
           boardLink: `${stateManager.file.path.replace(/\.md$/i, '')}|${stateManager.file.basename}`,

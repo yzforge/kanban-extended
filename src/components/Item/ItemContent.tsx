@@ -19,6 +19,7 @@ import {
   getDateUrgency,
   getPriorityToneClass,
   getSemanticTagTone,
+  taskBody,
 } from 'src/helpers/taskMetadata';
 import { bi, getLocaleCode } from 'src/lang/helpers';
 import { getTaskStatusDone, toggleTaskString } from 'src/parsers/helpers/inlineMetadata';
@@ -297,6 +298,7 @@ export const ItemContent = memo(function ItemContent({
     );
   }
 
+  const body = taskBody(item.data.titleRaw);
   const priority = item.data.metadata.priority;
   const priorityLevels = stateManager.getPriorityLevels();
   const priorityToneClass = getPriorityToneClass(priority, priorityLevels);
@@ -326,6 +328,20 @@ export const ItemContent = memo(function ItemContent({
           searchQuery={searchQuery}
           onPointerUp={onCheckboxContainerClick}
         />
+      )}
+      {body.trim() && (
+        <details className="kp-card-description" data-ignore-drag={true}>
+          <summary aria-label={bi('展开或收起任务正文', 'Toggle task description')}>
+            <span>{body.trim().split('\n', 1)[0]}</span>
+            <span className="kp-collapse-label">{bi('收起正文', 'Collapse description')}</span>
+          </summary>
+          <div className="kp-description-text">{body}</div>
+          {onOpenQuickEdit && !isStatic && (
+            <button type="button" className="kp-preset-btn" onClick={onOpenQuickEdit}>
+              {bi('编辑正文', 'Edit description')}
+            </button>
+          )}
+        </details>
       )}
       {showMetadata && (
         <div className={c('item-metadata')}>

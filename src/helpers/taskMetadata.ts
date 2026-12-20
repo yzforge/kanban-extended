@@ -397,6 +397,7 @@ export function unlinkTaskTitleInRawTitle(
 }
 
 export function buildDefaultTaskNoteContent(params: {
+  body?: string;
   title: string;
   boardBasename: string;
   boardLink?: string;
@@ -424,6 +425,7 @@ export function buildDefaultTaskNoteContent(params: {
 
   fmLines.push('---', '');
 
+  if (params.body?.trim()) fmLines.push(params.body, '');
   return fmLines.join('\n');
 }
 
@@ -534,6 +536,7 @@ export interface TokenSpan {
 }
 
 export interface TaskMetadataUpdate {
+  body?: string;
   titleFirstLine?: string;
   priority?: PriorityLevel | null;
   startDateStr?: string | null;
@@ -867,6 +870,11 @@ function splitFirstLine(titleRaw: string): [string, string] {
   return [titleRaw.slice(0, idx), titleRaw.slice(idx)];
 }
 
+// Only the first line contains task fields. Preserve indentation in nested Markdown.
+export function taskBody(raw: string): string {
+  return splitFirstLine(raw)[1].replace(/^\r?\n/, '');
+}
+
 function removeSpans(line: string, spans: TokenSpan[]): string {
   if (!spans.length) return line;
   const sorted = [...spans].sort((a, b) => b.start - a.start);
@@ -1126,9 +1134,13 @@ export function updateTaskRawTitle(
   priorities: readonly PriorityConfigItem[] = DEFAULT_PRIORITY_LEVELS
 ): string {
   let result = titleRaw;
+  if (updates.body !== undefined) {
+    const [head] = splitFirstLine(titleRaw);
+    result = updates.body.trim() ? head + '\n' + updates.body : head;
+  }
 
   if (updates.titleFirstLine !== undefined) {
-    const [firstLine, rest] = splitFirstLine(titleRaw);
+    const [firstLine, rest] = splitFirstLine(result);
     const existingPriority = extractPriorityFromRawTitle(firstLine, dateTrigger, priorities);
     const existingDates = extractDateRangeFromRawTitle(firstLine, dateTrigger, priorities);
     const existingTags = extractOrdinaryTagsFromRawTitle(firstLine, dateTrigger, priorities);
@@ -1223,9 +1235,28 @@ export function readTaskFields(raw: string, trigger: string, levels: readonly Pr
   };
 }
 
-export function scheduleRange(today: string, preset: 'today' | 'tomorrow' | 'week' | 'next') {
+export type SchedulePreset = 'today' | 'tomorrow' | 'week' | 'next';
+
+export function scheduleRange(today: string, preset: SchedulePreset) {
   const sunday = addIsoDays(today, (7 - new Date(today + 'T00:00:00Z').getUTCDay()) % 7);
   if (preset === 'next') return { startDateStr: addIsoDays(sunday, 1), dueDateStr: addIsoDays(sunday, 7) };
   if (preset === 'week' && sunday !== today) return { startDateStr: today, dueDateStr: sunday };
   return { startDateStr: null, dueDateStr: preset === 'tomorrow' ? addIsoDays(today, 1) : today };
+}
+
+export function scheduleOptions(today: string, locale: 'zh' | 'en') {
+  const year = today.slice(0, 4);
+  const date = (iso: string) => (iso.startsWith(year) ? iso.slice(5).replace('-', '/') : iso);
+  const labels = locale === 'zh'
+    ? { today: '今天截止', tomorrow: '明天截止', week: '本周剩余', next: '下周' }
+    : { today: 'Due today', tomorrow: 'Due tomorrow', week: 'Rest of week', next: 'Next week' };
+  return (['today', 'tomorrow', 'week', 'next'] as const).map((preset) => {
+    const range = scheduleRange(today, preset);
+    const { startDateStr, dueDateStr } = range;
+    const label = preset === 'week' && !startDateStr
+      ? (locale === 'zh' ? '本周截止' : 'Due this Sunday')
+      : labels[preset];
+    const dates = startDateStr ? date(startDateStr) + ' – ' + date(dueDateStr) : date(dueDateStr);
+    return { preset, range, label: label + ' (' + dates + ')' };
+  });
 }

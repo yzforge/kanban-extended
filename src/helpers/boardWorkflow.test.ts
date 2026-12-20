@@ -4,7 +4,8 @@ import { before, describe, it } from 'node:test';
 
 // Bundle the real state manager, Markdown parser and serializer. Replace only
 // Obsidian integrations and rendering, without opening a vault or writing files.
-let SortManager,
+let notices,
+  SortManager,
   DragManager,
   StateManager,
   TFile,
@@ -14,7 +15,7 @@ let SortManager,
   createOrOpenProjectNoteDetail;
 before(async () => {
   const stubs = {
-    obsidian: `export class Notice {}
+    obsidian: `export const notices = []; export class Notice { constructor(message) { notices.push(message); } }
       export class TFile {}
       export class TFolder {}
       export const normalizePath = path => path;
@@ -42,7 +43,7 @@ before(async () => {
       contents: `export {StateManager} from './src/StateManager';
       export {SortManager} from './src/dnd/managers/SortManager';
       export {DragManager} from './src/dnd/managers/DragManager';
-      export {TFile,TFolder} from 'obsidian';
+      export {TFile,TFolder,notices} from 'obsidian';
       export {getBoardModifiers} from './src/helpers/boardModifiers';
       export {createOrOpenTaskDetailNote,createOrOpenProjectNoteDetail} from './src/helpers/taskNoteService';`,
       resolveDir: process.cwd(),
@@ -65,6 +66,7 @@ before(async () => {
     ],
   });
   ({
+    notices,
     SortManager,
     DragManager,
     StateManager,
@@ -77,7 +79,7 @@ before(async () => {
     'data:text/javascript;base64,' + Buffer.from(result.outputFiles[0].contents).toString('base64')
   ));
   globalThis.activeWindow = globalThis;
-  globalThis.app = { vault: { getConfig: () => false } };
+  globalThis.app = { vault: { getConfig: () => false }, metadataCache: { getFirstLinkpathDest: () => null } };
   Array.prototype.first = function () {
     return this[0];
   };
@@ -124,9 +126,9 @@ function mockDetails(m, onOpen) {
     vault: {
       getConfig: () => false,
       getAbstractFileByPath: (path) => files.get(path),
-      create: async (path) => {
+      create: async (path, content) => {
         writes++;
-        const file = Object.assign(new TFile(), { path });
+        const file = Object.assign(new TFile(), { path, content });
         files.set(path, file);
         return file;
       },
@@ -139,6 +141,40 @@ function mockDetails(m, onOpen) {
 }
 
 describe('board workflow', () => {
+  it('keeps multiline notes visible to the editor and copies the body once to new details', async () => {
+    const m = await open();
+    const body = '- First\n- Second\n    - Nested #P3';
+    m.addProjectNote('Plan #P1\n' + body);
+    m.convertProjectNoteToTask(m.state.data.notes[0], 0);
+    const item = m.state.children[0].children[1];
+    assert.equal(item.data.titleRaw, 'Plan #P1\n' + body);
+    const count = mockDetails(m, async () => {});
+    const params = { stateManager: m, boardModifiers: getBoardModifiers(m.getAView(), m),
+      item, path: [0, 1], laneTitle: 'Todo' };
+    const file = await createOrOpenTaskDetailNote(params);
+    assert.ok(file.content.endsWith('---\n\n' + body + '\n'));
+    assert.ok(m.findTask(item.id).item.data.titleRaw.endsWith('\n' + body));
+    file.content = 'Handwritten';
+    await createOrOpenTaskDetailNote({ ...params, item: m.findTask(item.id).item });
+    assert.equal(count(), 1);
+    assert.equal(file.content, 'Handwritten');
+    const reopened = await open(m.getAView().data);
+    assert.ok(reopened.state.children[0].children[1].data.titleRaw.endsWith('\n' + body));
+  });
+
+  it('saves edited body and status together and restores both on undo', async () => {
+    const m = await open();
+    const before = m.state.children[0].children[0].data.titleRaw;
+    const body = 'line one\n\n- Next #P0';
+    m.updateItemMetadata([0, 0], { body, laneIndex: 1 });
+    const task = m.state.children[1].children[0];
+    assert.equal(task.data.titleRaw, before + '\n' + body);
+    assert.equal(task.data.metadata.priority, 'P1');
+    assert.equal(task.data.blockId, 'abc');
+    m.undo();
+    assert.equal(m.state.children[0].children[0].data.titleRaw, before);
+  });
+
   it('edits the original note after a prepend, rejects stale writes and undoes a deletion', async () => {
     const m = await open();
     const second = m.state.data.notes[1];
@@ -399,6 +435,19 @@ describe('Board interaction regressions', () => {
     assert.equal(flush(), 0);
     assert.equal(sorter.isSorting, false);
     assert.equal(dragManager.primaryIntersection, undefined);
+  });
+  it('explains a missed card drop but stays silent on cancellation or a valid drop', () => {
+    const { dragManager, event } = dropFixture();
+    notices.length = 0;
+    Object.assign(dragManager, event);
+    dragManager.dragEnd(true);
+    Object.assign(dragManager, event);
+    dragManager.dragEnd();
+    assert.equal(notices.length, 0);
+    Object.assign(dragManager, event, { primaryIntersection: undefined });
+    dragManager.dragEnd();
+    assert.equal(notices.length, 1);
+    assert.match(notices[0], /插入线/);
   });
   it('prefers the tail under the pointer over the overlapping last card', () => {
     const { dragManager, event } = dropFixture();

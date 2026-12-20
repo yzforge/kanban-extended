@@ -61,6 +61,24 @@ export function getPrioritySortWeight(
   return idx >= 0 ? idx : order.length;
 }
 
+// Freeze presentation order only. Every row still carries its latest lane and item indexes.
+export function keepTableOrder<T extends { item: { id: string } }>(
+  rows: T[],
+  ids: readonly string[] | null
+): T[] {
+  if (!ids || rows.length !== ids.length) return rows;
+  const byId = new Map(rows.map((row) => [row.item.id, row]));
+  if (byId.size !== ids.length) return rows;
+  const ordered: T[] = [];
+  for (const id of ids) {
+    const row = byId.get(id);
+    if (!row) return rows;
+    ordered.push(row);
+    byId.delete(id);
+  }
+  return ordered;
+}
+
 export function sortTaskRows<T extends SortableTaskRow>(
   rows: readonly T[],
   field: TableSortField,

@@ -126,7 +126,7 @@ const ItemInner = memo(function ItemInner({
       if (isStatic || isEditing(editState)) return;
       const target = e.target as HTMLElement | null;
       if (
-        target?.closest('a, input, button, .clickable-icon')
+        target?.closest('a, input, button, details, .clickable-icon')
       ) {
         return;
       }

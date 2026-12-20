@@ -41,6 +41,8 @@ import {
   sanitizeProjectNoteFileName,
   sanitizeTaskNoteFileName,
   scheduleRange,
+  scheduleOptions,
+  taskBody,
   setDateRangeInRawTitle,
   setPriorityInRawTitle,
   setTagsInRawTitle,
@@ -503,5 +505,30 @@ describe('view and editor consistency', () => {
       startDateStr: null, dueDateStr: '2026-12-27',
     });
     assert.equal(scheduleRange('2026-12-31', 'tomorrow').dueDateStr, '2027-01-01');
+  });
+});
+
+describe('task descriptions and date previews', () => {
+  it('preserves raw Markdown on edits and supports explicit clearing', () => {
+    const initial = 'Title #P0 ^task\r\n    indented\r\n- child';
+    assert.equal(taskBody(initial), '    indented\r\n- child');
+    const updated = updateTaskRawTitle(initial, { titleFirstLine: 'Next', body: '- list\n  - child' });
+    assert.equal(updated, 'Next #P0 ^task\n- list\n  - child');
+    assert.equal(updateTaskRawTitle(updated, { body: '' }), 'Next #P0 ^task');
+    assert.equal(updateTaskRawTitle(initial, {}), initial);
+  });
+  it('distinguishes a Sunday deadline from the remaining range, including year boundaries', () => {
+    const week = (day: string) => {
+      const option = scheduleOptions(day, 'zh').find((o) => o.preset === 'week');
+      assert.ok(option);
+      return option;
+    };
+    assert.equal(week('2026-12-20').label, '本周截止 (12/20)');
+    assert.equal(week('2026-12-20').range.startDateStr, null);
+    assert.equal(week('2026-12-18').label, '本周剩余 (12/18 – 12/20)');
+    const next = scheduleOptions('2026-12-27', 'en').find((o) => o.preset === 'next');
+    assert.ok(next);
+    assert.equal(next.label, 'Next week (12/28 – 2027-01-03)');
+    assert.deepEqual(next.range, scheduleRange('2026-12-27', 'next'));
   });
 });

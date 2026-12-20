@@ -16,6 +16,7 @@ import {
   normalizeOrdinaryTag,
   stripStructuredMetadataFromFirstLine,
   updateTaskRawTitle,
+  taskBody,
 } from 'src/helpers/taskMetadata';
 import { createOrOpenTaskDetailNote, getLinkedTaskNote } from 'src/helpers/taskNoteService';
 import { bi, getLocaleCode } from 'src/lang/helpers';
@@ -63,10 +64,8 @@ export const TaskEditModal = memo(function TaskEditModal({
     return extractOrdinaryTagsFromRawTitle(request.item.data.titleRaw, dateTrigger, priorityLevels);
   }, [isEdit, request.item, dateTrigger, priorityLevels]);
 
-  const hasSubLines = useMemo(() => {
-    if (!isEdit || !request.item) return false;
-    return /\r?\n/.test(request.item.data.titleRaw);
-  }, [isEdit, request.item]);
+  const initialBody = isEdit ? taskBody(request.item.data.titleRaw) : '';
+  const [body, setBody] = useState(initialBody);
 
   const [titleInput, setTitleInput] = useState<string>(initialStrippedTitle);
   const [selectedTags, setSelectedTags] = useState<string[]>(initialTags);
@@ -196,7 +195,9 @@ export const TaskEditModal = memo(function TaskEditModal({
       const normalizedDue = dueDateStr.trim() || null;
 
       if (isEdit && request.path) {
-        const titleChanged = trimmedTitle !== initialStrippedTitle.trim();
+        const titleChanged = trimmedTitle !== stripStructuredMetadataFromFirstLine(
+          baseline.current.data.titleRaw, dateTrigger, true, priorityLevels
+        );
         const current = stateManager.findTask(baseline.current.id);
         if (!current || current.item.data.titleRaw !== baseline.current.data.titleRaw ||
             current.item.data.checkChar !== baseline.current.data.checkChar || current.lane.id !== sourceLane.current) {
@@ -205,6 +206,7 @@ export const TaskEditModal = memo(function TaskEditModal({
         }
         if (!stateManager.updateItemMetadata(current.path, {
           ...(titleChanged ? { titleFirstLine: trimmedTitle } : {}),
+          ...(body !== taskBody(current.item.data.titleRaw) ? { body } : {}),
           laneIndex,
           priority,
           startDateStr: normalizedStart,
@@ -244,6 +246,7 @@ export const TaskEditModal = memo(function TaskEditModal({
         const rawTitle = updateTaskRawTitle(
           trimmedTitle,
           {
+            body,
             priority,
             startDateStr: normalizedStart,
             dueDateStr: normalizedDue,
@@ -260,6 +263,7 @@ export const TaskEditModal = memo(function TaskEditModal({
     [
       boardModifiers,
       titleInput,
+      body,
       isDateInverted,
       selectedTags,
       tagDraft,
@@ -267,7 +271,6 @@ export const TaskEditModal = memo(function TaskEditModal({
       dueDateStr,
       isEdit,
       request.path,
-      initialStrippedTitle,
       stateManager,
       laneIndex,
       priority,
@@ -358,15 +361,23 @@ export const TaskEditModal = memo(function TaskEditModal({
                 if (errorMsg) setErrorMsg('');
               }}
             />
-            {hasSubLines && (
+          </div>
+          <details className="kp-task-description" open={!!initialBody}>
+            <summary>{bi('任务正文', 'Task description')}</summary>
+            <textarea
+              className="kp-notes-textarea"
+              rows={4}
+              aria-label={bi('任务正文', 'Task description')}
+              placeholder={bi('补充说明或 Markdown 列表…', 'Add notes or a Markdown list…')}
+              value={body}
+              onInput={(e) => setBody(e.currentTarget.value)}
+            />
+            {hasLinkedNote && (
               <div className="kp-form-hint">
-                {bi(
-                  '已自动保留该任务下的多行说明与子列表内容',
-                  'Multi-line notes and sublists under this task are preserved automatically'
-                )}
+                {bi('正文保存在看板中，编辑不会修改已关联的文档。', 'Edits stay on the board and do not change the linked note.')}
               </div>
             )}
-          </div>
+          </details>
 
           <div className="kp-form-field">
             <label className="kp-form-label">{bi('状态列', 'Status')}</label>

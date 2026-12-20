@@ -51,7 +51,12 @@ Built as an actively maintained derivative of [`obsidian-kanban`](https://github
 
 ---
 
-## Working with boards in 1.3.0
+## Working with boards in 1.3.1
+
+- In Notes, press Enter to save or Shift + Enter to insert a line break. Confirming an IME candidate does not save the note.
+- Expand a card's description to read the lines below its title. Use Edit task to change them. Creating a default detail note copies the description once. The two copies can then be edited independently. Existing files and custom templates are left alone.
+- With default table ordering, changing status keeps the row in place until you switch views or choose a sort field.
+- Quick scheduling previews the dates. Rest of week runs from today through Sunday. On Sunday this sets only a due date.
 
 - Choose a name and folder before creating a board. Starting from a folder selects it by default. Existing files are never overwritten.
 - Add a list or insert one on either side of a neighbouring list. Type a name and press Enter to create it or Escape to cancel. To set a limit, use a name like `Review (4)`.

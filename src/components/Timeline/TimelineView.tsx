@@ -347,6 +347,10 @@ export const TimelineView = memo(function TimelineView({
           <span>{bi('回到今天', 'Today')}</span>
         </button>
 
+        <span className="kp-tl-legend">
+          <span>{bi('◆ 截止日', '◆ Due date')}</span>
+          <span>{bi('▬ 日期区间', '▬ Date range')}</span>
+        </span>
         <span className="kp-tl-meta-hint">
           {bi(
             `已排期 ${scheduled.length} 项 · 拖动任务条可平移日期，拖动左右边缘可拉伸起止日`,
@@ -439,6 +443,15 @@ export const TimelineView = memo(function TimelineView({
                   const path = [entry.laneIndex, entry.laneItemIndex];
                   const urgency = getDateUrgency(previewDates.dueDateStr, entry.item.data.checked);
                   const priorityClass = getPriorityToneClass(entry.priority, priorityLevels);
+                  const { effectiveStartIso: start, effectiveDueIso: end } = geom;
+                  const span = diffIsoDays(start, end) + 1;
+                  const schedule = geom.isMilestone
+                    ? bi(`截止 ${end}`, `Due ${end}`)
+                    : bi(`${start} 至 ${end} · 共 ${span} 天`, `${start} – ${end} · ${span} days`);
+                  const tooltip = [entry.displayTitle, schedule,
+                    urgency === 'overdue' && bi('已逾期', 'Overdue'),
+                    urgency === 'completed' && bi('已完成', 'Completed'),
+                  ].filter(Boolean).join(' · ');
                   const badgeLabel =
                     formatDateBadgeText(
                       previewDates.startDateStr,
@@ -528,7 +541,7 @@ export const TimelineView = memo(function TimelineView({
                               left: `${geom.leftPx}px`,
                               width: `${Math.max(geom.widthPx, 28)}px`,
                             }}
-                            title={`${entry.displayTitle} (${badgeLabel})`}
+                            title={tooltip} aria-label={tooltip}
                             onPointerDown={(e: any) => startBarDrag(entry, 'move', e)}
                             // eslint-disable-next-line react/no-unknown-property -- Preact uses native onDblClick event prop
                             onDblClick={() =>
@@ -568,7 +581,7 @@ export const TimelineView = memo(function TimelineView({
                               left: `${geom.leftPx + 2}px`,
                               width: `${Math.max(geom.widthPx - 4, 24)}px`,
                             }}
-                            title={`${entry.displayTitle} (${badgeLabel})`}
+                            title={tooltip} aria-label={tooltip}
                             onPointerDown={(e: any) => startBarDrag(entry, 'move', e)}
                             // eslint-disable-next-line react/no-unknown-property -- Preact uses native onDblClick event prop
                             onDblClick={() =>

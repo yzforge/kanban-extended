@@ -36,7 +36,8 @@ export const ItemMenuButton = Preact.memo(function ItemMenuButton({
   return (
     <div {...ignoreAttr} className={c('item-postfix-button-wrapper')}>
       {isEditing(editState) ? (
-        <a
+        <button
+          type="button"
           data-ignore-drag={true}
           onPointerDown={(e) => e.preventDefault()}
           onClick={() => setEditState(EditingState.cancel)}
@@ -44,11 +45,12 @@ export const ItemMenuButton = Preact.memo(function ItemMenuButton({
           aria-label={t('Cancel')}
         >
           <Icon name="lucide-x" />
-        </a>
+        </button>
       ) : (
         <>
           {onCreateOrOpenNote && (
-            <a
+            <button
+              type="button"
               data-ignore-drag={true}
               onPointerDown={(e) => e.preventDefault()}
               onClick={(e) => {
@@ -63,10 +65,11 @@ export const ItemMenuButton = Preact.memo(function ItemMenuButton({
               }
             >
               <Icon name={hasLinkedNote ? 'lucide-file-text' : 'lucide-file-plus-2'} />
-            </a>
+            </button>
           )}
           {onQuickEdit && (
-            <a
+            <button
+              type="button"
               data-ignore-drag={true}
               onPointerDown={(e) => e.preventDefault()}
               onClick={(e) => {
@@ -77,17 +80,18 @@ export const ItemMenuButton = Preact.memo(function ItemMenuButton({
               aria-label={bi('编辑任务属性', 'Edit task properties')}
             >
               <Icon name="lucide-pencil" />
-            </a>
+            </button>
           )}
-          <a
+          <button
+            type="button"
             data-ignore-drag={true}
             onPointerDown={(e) => e.preventDefault()}
             onClick={showMenu as any}
             className={`${c('item-postfix-button')} clickable-icon`}
-            aria-label={t('More options')}
+            aria-label={bi('更多操作与移动至状态列', 'More options and move to list')}
           >
             <Icon name="lucide-more-vertical" />
-          </a>
+          </button>
         </>
       )}
     </div>

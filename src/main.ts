@@ -21,6 +21,7 @@ import { getParentWindow } from './dnd/util/getWindow';
 import { hasFrontmatterKey } from './helpers';
 import { bi, t } from './lang/helpers';
 import { frontmatterKey, getBasicFrontmatter } from './parsers/common';
+import { NewBoardModal } from './components/NewBoardModal';
 
 interface WindowRegistry {
   viewMap: Map<string, KanbanView>;
@@ -337,25 +338,14 @@ export default class KanbanPlugin extends Plugin {
     } as ViewState);
   }
 
-  async newKanban(folder?: TFolder) {
-    const targetFolder = folder
-      ? folder
-      : this.app.fileManager.getNewFileParent(app.workspace.getActiveFile()?.path || '');
-
-    try {
-      const kanban: TFile = await (app.fileManager as any).createNewMarkdownFile(
-        targetFolder,
-        t('Untitled Kanban')
-      );
-
-      await this.app.vault.modify(kanban, getBasicFrontmatter());
+  newKanban(folder?: TFolder) {
+    const parent = folder ?? this.app.fileManager.getNewFileParent(this.app.workspace.getActiveFile()?.path || '');
+    new NewBoardModal(this.app, parent, async (file) => {
       await this.app.workspace.getLeaf().setViewState({
         type: kanbanViewType,
-        state: { file: kanban.path },
+        state: { file: file.path },
       });
-    } catch (e) {
-      console.error('Error creating kanban board:', e);
-    }
+    }).open();
   }
 
   registerEvents() {

@@ -8,8 +8,8 @@ import { lableToName } from 'src/parsers/helpers/inlineMetadata';
 
 import { anyToString } from '../Item/MetadataTable';
 import { KanbanContext } from '../context';
-import { c, generateInstanceId } from '../helpers';
-import { EditState, Lane, LaneSort, LaneTemplate } from '../types';
+import { c } from '../helpers';
+import { EditState, Lane, LaneSort } from '../types';
 
 export type LaneAction = 'delete' | 'archive' | 'archive-items' | 'notes' | null;
 
@@ -70,7 +70,7 @@ export interface UseSettingsMenuParams {
 }
 
 export function useSettingsMenu({ setEditState, path, lane }: UseSettingsMenuParams) {
-  const { stateManager, boardModifiers } = useContext(KanbanContext);
+  const { stateManager, boardModifiers, view } = useContext(KanbanContext);
   const [confirmAction, setConfirmAction] = useState<LaneAction>(null);
 
   const settingsMenu = useMemo(() => {
@@ -119,38 +119,12 @@ export function useSettingsMenu({ setEditState, path, lane }: UseSettingsMenuPar
       .addItem((i) => {
         i.setIcon('arrow-left-to-line')
           .setTitle(t('Insert list before'))
-          .onClick(() =>
-            boardModifiers.insertLane(path, {
-              ...LaneTemplate,
-              id: generateInstanceId(),
-              children: [],
-              data: {
-                title: '',
-                shouldMarkItemsComplete: false,
-                forceEditMode: true,
-              },
-            })
-          );
+          .onClick(() => view.emitter.emit('showLaneForm', { id: lane.id, after: false }));
       })
       .addItem((i) => {
         i.setIcon('arrow-right-to-line')
           .setTitle(t('Insert list after'))
-          .onClick(() => {
-            const newPath = [...path];
-
-            newPath[newPath.length - 1] = newPath[newPath.length - 1] + 1;
-
-            boardModifiers.insertLane(newPath, {
-              ...LaneTemplate,
-              id: generateInstanceId(),
-              children: [],
-              data: {
-                title: '',
-                shouldMarkItemsComplete: false,
-                forceEditMode: true,
-              },
-            });
-          });
+          .onClick(() => view.emitter.emit('showLaneForm', { id: lane.id, after: true }));
       })
       .addSeparator()
       .addItem((item) => {
@@ -353,7 +327,7 @@ export function useSettingsMenu({ setEditState, path, lane }: UseSettingsMenuPar
     }
 
     return menu;
-  }, [stateManager, setConfirmAction, path, lane]);
+  }, [stateManager, setConfirmAction, path, lane, view, boardModifiers]);
 
   return {
     settingsMenu,

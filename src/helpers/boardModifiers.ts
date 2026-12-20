@@ -26,8 +26,7 @@ export interface BoardModifiers {
   splitItem: (path: Path, items: Item[]) => void;
   moveItemToTop: (path: Path) => void;
   moveItemToBottom: (path: Path) => void;
-  addLane: (lane: Lane) => void;
-  insertLane: (path: Path, lane: Lane) => void;
+  insertLane: (path: Path, lane: Lane) => boolean;
   updateLane: (path: Path, lane: Lane) => void;
   archiveLane: (path: Path) => void;
   archiveLaneItems: (path: Path) => void;
@@ -110,35 +109,21 @@ export function getBoardModifiers(view: KanbanView, stateManager: StateManager):
       });
     },
 
-    addLane: (lane: Lane) => {
-      stateManager.setState((boardData) => {
-        const collapseState = view.getViewState('list-collapse') || [];
-        const op = (collapseState: boolean[]) => {
-          const newState = [...collapseState];
-          newState.push(false);
-          return newState;
-        };
-
-        view.setViewState('list-collapse', undefined, op);
-        return update<Board>(appendEntities(boardData, [], [lane]), {
-          data: { settings: { 'list-collapse': { $set: op(collapseState) } } },
-        });
-      });
-    },
-
     insertLane: (path: Path, lane: Lane) => {
-      stateManager.setState((boardData) => {
-        const collapseState = view.getViewState('list-collapse');
-        const op = (collapseState: boolean[]) => {
-          const newState = [...collapseState];
-          newState.splice(path.last(), 0, false);
-          return newState;
+      const index = path[0];
+      if (!lane.data.title.trim() || index < 0 || index > stateManager.state.children.length) {
+        return false;
+      }
+      return stateManager.setState((boardData) => {
+        const op = (previous: boolean[] = []) => {
+          const next = [...previous];
+          next.splice(index, 0, false);
+          return next;
         };
-
+        const collapse = op(view.getViewState('list-collapse'));
         view.setViewState('list-collapse', undefined, op);
-
         return update<Board>(insertEntity(boardData, path, [lane]), {
-          data: { settings: { 'list-collapse': { $set: op(collapseState) } } },
+          data: { settings: { 'list-collapse': { $set: collapse } } },
         });
       });
     },

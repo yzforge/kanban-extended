@@ -110,7 +110,7 @@ export function DragDropApp({ win, plugin }: { win: Window; plugin: KanbanPlugin
           dropPath.push(0);
         }
 
-        return stateManager.setState((board) => {
+        const saved = stateManager.setState((board) => {
           const entity = getEntityFromPath(board, dragPath);
           const newBoard: Board = moveEntity(
             board,
@@ -181,6 +181,18 @@ export function DragDropApp({ win, plugin }: { win: Window; plugin: KanbanPlugin
 
           return newBoard;
         });
+        if (saved && dragEntityData.type === DataTypes.Item) {
+          const destination = plugin.getKanbanView(dropEntity.scopeId, dropEntityData.win);
+          destination?.getWindow().requestAnimationFrame(() => {
+            const cards = destination.contentEl.querySelectorAll<HTMLElement>('[data-item-id]');
+            const moved = Array.from(cards).find((el) => el.dataset.itemId === dragEntityData.id);
+            moved?.firstElementChild?.animate([
+              { boxShadow: 'inset 0 0 0 2px var(--interactive-accent)' },
+              { boxShadow: 'inset 0 0 0 2px transparent' },
+            ], 900);
+          });
+        }
+        return saved;
       }
 
       const sourceView = plugin.getKanbanView(dragEntity.scopeId, dragEntityData.win);

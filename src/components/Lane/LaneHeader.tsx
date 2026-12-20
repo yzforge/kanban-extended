@@ -47,17 +47,17 @@ function LaneButtons({
   return (
     <div className={c('lane-settings-button-wrapper')}>
       {isEditing(editState) ? (
-        <a
+        <button type="button"
           onClick={() => setEditState(null)}
           aria-label={t('Close')}
           className={`${c('lane-settings-button')} is-enabled clickable-icon`}
         >
           <Icon name="lucide-x" />
-        </a>
+        </button>
       ) : (
         <>
           {onQuickAddTask ? (
-            <a
+            <button type="button"
               aria-label={bi('在此列新建任务', 'Add task to this list')}
               className={`${c('lane-settings-button')} kp-lane-add-btn clickable-icon`}
               onClick={(e) => {
@@ -66,10 +66,10 @@ function LaneButtons({
               }}
             >
               <Icon name="lucide-plus" />
-            </a>
+            </button>
           ) : (
             setIsItemInputVisible && (
-              <a
+              <button type="button"
                 aria-label={t('Add a card')}
                 className={`${c('lane-settings-button')} clickable-icon`}
                 onClick={() => setIsItemInputVisible({ x: 0, y: 0 })}
@@ -80,18 +80,21 @@ function LaneButtons({
                 }}
               >
                 <Icon name="lucide-plus-circle" />
-              </a>
+              </button>
             )
           )}
-          <a
+          <button type="button"
             aria-label={t('More options')}
             className={`${c('lane-settings-button')} clickable-icon`}
             onClick={(e) => {
-              settingsMenu.showAtMouseEvent(e);
+              if (e.detail === 0) {
+                const rect = e.currentTarget.getBoundingClientRect();
+                settingsMenu.showAtPosition({ x: rect.left, y: rect.bottom });
+              } else settingsMenu.showAtMouseEvent(e);
             }}
           >
             <Icon name="lucide-more-vertical" />
-          </a>
+          </button>
         </>
       )}
     </div>
@@ -126,6 +129,7 @@ export const LaneHeader = memo(function LaneHeader({
   const onLaneTitleChange = useCallback(
     (str: string) => {
       const { title, maxItems } = parseLaneTitle(str);
+      if (!title.trim()) return;
       boardModifiers.updateLane(
         lanePath,
         update(lane, {

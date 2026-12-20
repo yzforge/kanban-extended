@@ -1,4 +1,3 @@
-import animateScrollTo from 'animated-scroll-to';
 import classcat from 'classcat';
 import update from 'immutability-helper';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/compat';
@@ -11,7 +10,7 @@ import { SortPlaceholder } from 'src/dnd/components/SortPlaceholder';
 import { Sortable } from 'src/dnd/components/Sortable';
 import { createHTMLDndHandlers } from 'src/dnd/managers/DragManager';
 import { ProgressFilter, getLocalTodayIso } from 'src/helpers/taskMetadata';
-import { bi } from 'src/lang/helpers';
+import { bi, t } from 'src/lang/helpers';
 import { getTaskStatusDone } from 'src/parsers/helpers/inlineMetadata';
 
 import { DndScope } from '../dnd/components/Scope';
@@ -75,9 +74,12 @@ export const Kanban = ({ view, stateManager }: KanbanProps) => {
   const [taskModalRequest, setTaskModalRequest] = useState<TaskModalRequest | null>(null);
   const [isArchiveModalOpen, setIsArchiveModalOpen] = useState<boolean>(false);
 
-  const [isLaneFormVisible, setIsLaneFormVisible] = useState<boolean>(
-    boardData?.children.length === 0
-  );
+  // Keep the draft out of the board until it has a valid name. Anchor by ID across reorders.
+  type LaneAnchor = { id?: string; after?: boolean };
+  const [draft, setDraft] = useState<LaneAnchor | null>(null);
+  const anchor = boardData?.children.findIndex((lane) => lane.id === draft?.id);
+  const insertAt = draft?.id ? (anchor < 0 ? -1 : anchor + Number(!!draft.after)) : boardData?.children.length;
+  const createdLane = useRef<string | null>(null);
 
   const filePath = stateManager.file.path;
   const maxArchiveLength = stateManager.useSetting('max-archive-size');
@@ -129,34 +131,18 @@ export const Kanban = ({ view, stateManager }: KanbanProps) => {
     return () => win.clearTimeout(timer);
   }, [undoPrompt, view]);
 
-  const closeLaneForm = useCallback(() => {
-    if (boardData?.children.length > 0) {
-      setIsLaneFormVisible(false);
-    }
-  }, [boardData?.children.length]);
-
+  const closeLaneForm = useCallback(() => setDraft(null), []);
   useEffect(() => {
-    if (boardData?.children.length === 0 && !stateManager.hasError()) {
-      setIsLaneFormVisible(true);
-    }
+    if (boardData?.children.length === 0 && !stateManager.hasError()) setDraft({});
   }, [boardData?.children.length, stateManager]);
 
-  const onNewLane = useCallback(() => {
-    rootRef.current?.win.setTimeout(() => {
-      const board = rootRef.current?.getElementsByClassName(c('board'));
-
-      if (board?.length) {
-        animateScrollTo([board[0].scrollWidth, 0], {
-          elementToScroll: board[0],
-          speed: 300,
-          minDuration: 150,
-          easing: (x: number) => {
-            return x === 1 ? 1 : 1 - Math.pow(2, -10 * x);
-          },
-        });
-      }
-    });
-  }, []);
+  useLayoutEffect(() => {
+    if (!createdLane.current) return;
+    const lane = Array.from(rootRef.current?.querySelectorAll<HTMLElement>('[data-lane-id]') || [])
+      .find((el) => el.dataset.laneId === createdLane.current);
+    lane?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    createdLane.current = null;
+  }, [boardData, draft]);
 
   useEffect(() => {
     const onSearchHotkey = (data: { commandId: string; data: string }) => {
@@ -177,8 +163,8 @@ export const Kanban = ({ view, stateManager }: KanbanProps) => {
       }
     };
 
-    const showLaneForm = () => {
-      setIsLaneFormVisible(true);
+    const showLaneForm = (anchor?: LaneAnchor) => {
+      setDraft(anchor || {});
     };
 
     view.emitter.on('hotkey', onSearchHotkey);
@@ -291,7 +277,7 @@ export const Kanban = ({ view, stateManager }: KanbanProps) => {
 
   const createTask = () => {
     if (boardData?.children.length) setTaskModalRequest({ mode: 'create', laneIndex: 0 });
-    else setIsLaneFormVisible(true);
+    else setDraft({});
   };
   const focusNote = () => {
     view.setView('notes');
@@ -418,6 +404,18 @@ export const Kanban = ({ view, stateManager }: KanbanProps) => {
       </div>
     );
 
+  const laneForm = draft ? (
+    <LaneForm
+      key={JSON.stringify(draft)}
+      index={insertAt}
+      onNewLane={(id) => {
+        createdLane.current = id;
+        setDraft(null);
+      }}
+      closeLaneForm={closeLaneForm}
+    />
+  ) : null;
+
   if (boardData.data.errors.length > 0) {
     return (
       <div>
@@ -486,9 +484,7 @@ export const Kanban = ({ view, stateManager }: KanbanProps) => {
                 onToggleHideEmptySwimlanes={handleToggleHideEmptySwimlanes}
                 onQuickCreateTask={activeViewMode === 'notes' ? focusNote : createTask}
               />
-              {(isLaneFormVisible || boardData.children.length === 0) && (
-                <LaneForm onNewLane={onNewLane} closeLaneForm={closeLaneForm} />
-              )}
+              {activeViewMode !== 'board' && laneForm}
               {activeViewMode === 'swimlane' ? (
                 <SwimlaneBoard
                   boardData={boardData}
@@ -523,14 +519,17 @@ export const Kanban = ({ view, stateManager }: KanbanProps) => {
                     {
                       [c('horizontal')]: boardView !== 'list',
                       [c('vertical')]: boardView === 'list',
-                      'is-adding-lane': isLaneFormVisible,
                     },
                   ])}
                   triggerTypes={boardScrollTiggers}
                 >
                   <div>
                     <Sortable axis={axis}>
-                      <Lanes lanes={boardData.children} collapseDir={axis} />
+                      <Lanes lanes={boardData.children} collapseDir={axis}
+                        insertion={laneForm && { index: Math.max(0, insertAt), form: laneForm }} />
+                      {!laneForm && !boardData.children.length && (
+                        <button className="mod-cta" onClick={() => setDraft({})}>{t('Add list')}</button>
+                      )}
                       <SortPlaceholder
                         accepts={boardAccepts}
                         className={c('lane-placeholder')}

@@ -1,6 +1,6 @@
 import { useSessionState } from '../session';
 import classcat from 'classcat';
-import { memo, useCallback, useContext, useMemo, useState } from 'preact/compat';
+import { memo, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from 'preact/compat';
 import { StateManager } from 'src/StateManager';
 import {
   SortDirection,
@@ -126,6 +126,21 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
 
     return sortTaskRows(flat, sortField, sortDir, priorityLevels);
   }, [lanes, search, dateTrigger, sortField, sortDir, priorityLevels]);
+
+  // Follow the item, not the old row number, when a status edit reorders the table.
+  const [moved, setMoved] = useState<{ id: string; focus: boolean } | null>(null);
+  const movedRow = useRef<HTMLTableRowElement>(null);
+  const visible = moved && rows.some((row) => row.item.id === moved.id);
+  useLayoutEffect(() => {
+    if (!moved) return;
+    const row = movedRow.current;
+    if (row) {
+      if (moved.focus) row.querySelector<HTMLElement>('.kp-status-select')?.focus({ preventScroll: true });
+      row.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+    const timer = window.setTimeout(() => setMoved(null), row ? 1400 : 3500);
+    return () => window.clearTimeout(timer);
+  }, [moved]);
 
   const handleQuickAddSubmit = useCallback(
     (e?: Event) => {
@@ -310,6 +325,11 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
       {newStartDate && !newDueDate && !tableWarning && <div className="kp-form-hint">{bi('单个日期按截止日保存','A single date is saved as due.')}</div>}
       {tableWarning && <div className="kp-table-inline-warning">{tableWarning}</div>}
 
+      {moved && !visible && (
+        <div className="kp-table-filter-notice" role="status">
+          {bi('任务已更新，已移出当前筛选结果', 'Task updated. It no longer matches the current filters.')}
+        </div>
+      )}
       <div className="kp-table-scroll">
         <table className="kp-table">
           <thead>
@@ -373,7 +393,10 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
                 return (
                   <tr
                     key={row.item.id}
-                    className={classcat(['kp-table-row', { 'is-completed': row.item.data.checked }])}
+                    ref={moved?.id === row.item.id ? movedRow : undefined}
+                    className={classcat(['kp-table-row', {
+                      'is-completed': row.item.data.checked, 'kp-row-moved': moved?.id === row.item.id,
+                    }])}
                   >
                     <td className="kp-col-check">
                       <ItemCheckbox
@@ -460,7 +483,10 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
                         onChange={(e) => {
                           const nextLaneIndex = Number((e.target as HTMLSelectElement).value);
                           if (nextLaneIndex !== row.laneIndex) {
-                            stateManager.updateItemMetadata(path, { laneIndex: nextLaneIndex });
+                            const focus = e.currentTarget.ownerDocument.activeElement === e.currentTarget;
+                            if (stateManager.updateItemMetadata(path, { laneIndex: nextLaneIndex })) {
+                              setMoved({ id: row.item.id, focus });
+                            }
                           }
                         }}
                       >

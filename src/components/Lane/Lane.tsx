@@ -2,6 +2,7 @@ import { isCompletedLane } from 'src/helpers/taskMetadata';
 import animateScrollTo from 'animated-scroll-to';
 import classcat from 'classcat';
 import update from 'immutability-helper';
+import type { ComponentChildren } from 'preact';
 import { Fragment, memo, useCallback, useContext, useMemo, useRef, useState } from 'preact/compat';
 import {
   DraggableProps,
@@ -149,6 +150,7 @@ function DraggableLaneRaw({
   return (
     <SortContext.Provider value={lane.data.sorted ?? null}>
       <div
+        data-lane-id={lane.id}
         ref={measureRef}
         className={classcat([
           c('lane-wrapper'),
@@ -230,29 +232,26 @@ export const DraggableLane = memo(DraggableLaneRaw);
 
 export interface LanesProps {
   lanes: Lane[];
+  insertion?: { index: number; form: ComponentChildren };
   collapseDir: 'horizontal' | 'vertical';
 }
 
-function LanesRaw({ lanes, collapseDir }: LanesProps) {
+function LanesRaw({ lanes, collapseDir, insertion }: LanesProps) {
   const { view } = useContext(KanbanContext);
   const boardView = view.useViewState(frontmatterKey) || 'board';
   const collapseState = view.useViewState('list-collapse') || [];
 
-  return (
-    <>
-      {lanes.map((lane, i) => {
-        return (
-          <DraggableLane
-            collapseDir={collapseDir}
-            isCollapsed={!!collapseState[i]}
-            key={boardView + lane.id}
-            lane={lane}
-            laneIndex={i}
-          />
-        );
-      })}
-    </>
-  );
+  const columns: ComponentChildren[] = lanes.map((lane, i) => (
+    <DraggableLane
+      collapseDir={collapseDir}
+      isCollapsed={!!collapseState[i]}
+      key={boardView + lane.id}
+      lane={lane}
+      laneIndex={i}
+    />
+  ));
+  if (insertion) columns.splice(insertion.index, 0, insertion.form);
+  return <>{columns}</>;
 }
 
 export const Lanes = memo(LanesRaw);

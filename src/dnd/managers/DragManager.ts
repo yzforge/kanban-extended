@@ -141,7 +141,11 @@ export class DragManager {
     this.calculateDragIntersect();
   }
 
-  dragEnd() {
+  dragEnd(cancel = false) {
+    if (cancel && this.primaryIntersection) {
+      this.emitter.emit('dragLeave', this.getDragEventData(), this.primaryIntersection.entityId);
+      this.primaryIntersection = undefined;
+    }
     this.emitter.emit('dragEnd', this.getDragEventData());
     this.dragEntityMargin = undefined;
     this.dragEntity = undefined;
@@ -323,7 +327,17 @@ export class DragManager {
   ) {
     const hits: Entity[] = findIntersectingEntities(dragHitbox, hitboxes, hitboxEntities);
 
-    const primaryIntersection = getBestIntersect(hits, dragHitbox, dragEntity);
+    // A tall card can still overlap the last task when the pointer is already in the append area.
+    const pointer = this.dragPosition;
+    const tail =
+      pointer &&
+      dragEntity.getData().type === 'item' &&
+      hits.find((entity) => {
+        if (entity.getData().type !== 'placeholder') return false;
+        const [left, top, right, bottom] = entity.getHitbox();
+        return pointer.x >= left && pointer.x <= right && pointer.y >= top && pointer.y <= bottom;
+      });
+    const primaryIntersection = tail || getBestIntersect(hits, dragHitbox, dragEntity);
 
     if (this.primaryIntersection && this.primaryIntersection !== primaryIntersection) {
       this.emitter.emit('dragLeave', this.getDragEventData(), this.primaryIntersection.entityId);
@@ -357,14 +371,15 @@ export function useDragHandle(
   const unbind = useRef(() => {});
 
   return useCallback((el: HTMLElement) => {
-    if (handleElement.current !== el) {
-      unbind.current();
-      unbind.current = () => {};
-    }
+    handleElement.current = el;
+    unbind.current();
+    unbind.current = () => {};
     if (!el) return;
 
     const handle = el;
+    let cancelActive: () => void;
     const onPointerDown = (e: PointerEvent) => {
+      if (cancelActive || (!e.isPrimary && e.pointerType === 'touch')) return;
       if (e.defaultPrevented || !dndManager || !droppableElement.current) return;
       const droppable = droppableElement.current;
 
@@ -422,12 +437,7 @@ export function useDragHandle(
                 y: e.pageY,
               }) > 5
             ) {
-              win.clearTimeout(longPressTimeout);
-              win.removeEventListener('touchmove', cancelEvent);
-              win.removeEventListener('contextmenu', cancelEvent, true);
-              win.removeEventListener('pointermove', onMove);
-              win.removeEventListener('pointerup', onEnd);
-              win.removeEventListener('pointercancel', onEnd);
+              finish();
             }
           } else {
             dndManager.dragManager.dragMove(e);
@@ -449,23 +459,36 @@ export function useDragHandle(
         }
       });
 
-      const onEnd = (e: PointerEvent) => {
-        if (e.pointerId !== pointerId) return;
+      const finish = (release?: PointerEvent) => {
+        onMove.cancel();
         win.clearTimeout(longPressTimeout);
-        isDragging = false;
-
-        dndManager.dragManager.dragEnd();
-
         win.removeEventListener('pointermove', onMove);
         win.removeEventListener('pointerup', onEnd);
         win.removeEventListener('pointercancel', onEnd);
-
-        if (isTouchEvent) {
-          win.removeEventListener('contextmenu', cancelEvent, true);
-          win.removeEventListener('touchmove', cancelEvent);
+        win.removeEventListener('keydown', onKey, true);
+        win.removeEventListener('blur', onBlur);
+        win.removeEventListener('contextmenu', cancelEvent, true);
+        win.removeEventListener('touchmove', cancelEvent);
+        cancelActive = undefined;
+        if (!isDragging) return;
+        isDragging = false;
+        // A final pointermove may still be queued when the mouse is released.
+        if (release) dndManager.dragManager.dragMove(release);
+        dndManager.dragManager.dragEnd(!release);
+      };
+      const onEnd = (e: PointerEvent) => {
+        if (e.pointerId === pointerId) finish(e.type === 'pointerup' ? e : undefined);
+      };
+      const onBlur = () => finish();
+      const onKey = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          finish();
         }
       };
-
+      cancelActive = onBlur;
+      win.addEventListener('keydown', onKey, true);
+      win.addEventListener('blur', onBlur);
       win.addEventListener('pointermove', onMove);
       win.addEventListener('pointerup', onEnd);
       win.addEventListener('pointercancel', onEnd);
@@ -478,9 +501,10 @@ export function useDragHandle(
     handle.addEventListener('pointerdown', onPointerDown);
     handle.addEventListener('touchstart', swallowTouchEvent);
 
-    return () => {
+    unbind.current = () => {
       handle.removeEventListener('pointerdown', onPointerDown);
       handle.removeEventListener('touchstart', swallowTouchEvent);
+      if (!handle.isConnected) cancelActive?.();
     };
   }, []);
 }

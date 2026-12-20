@@ -51,7 +51,16 @@ export class SortManager {
     dndManager.dragManager.emitter.on('dragLeave', this.handleDragLeave);
   }
 
+  private marker?: HTMLElement;
+
+  private clearMarker() {
+    this.marker?.classList.remove('kp-drop-before');
+    this.marker = undefined;
+  }
+
   destroy() {
+    this.clearMarker();
+    this.dndManager.win.clearTimeout(this.dragEnterTimeout);
     this.dndManager.win.clearTimeout(this.dragLeaveTimeout);
     this.dndManager.win.clearTimeout(this.dragEndTimeout);
 
@@ -123,6 +132,7 @@ export class SortManager {
     shiftTransition?: string;
     placeholderTransition?: string;
   }) {
+    this.clearMarker();
     if (this.isSorting) {
       this.setSortState(false);
     }
@@ -172,36 +182,19 @@ export class SortManager {
       }
     };
 
-    if (!this.isSorting || !dragPosition || !dragOriginHitbox || !dragEntity) {
-      resetDroparea();
-
-      if (!primaryIntersection && dragEntity && this.sortables.has(dragEntity.entityId)) {
-        return this.resetSelf({ maintainHidden: false });
-      }
-
-      if (primaryIntersection && dragEntity) {
-        const dropHitbox = primaryIntersection?.getHitbox() || dragOriginHitbox;
-        const dropDuration = getDropDuration({
-          position: dragPosition,
-          destination: {
-            x: dropHitbox[0],
-            y: dropHitbox[1],
-          },
-        });
-
-        return this.dndManager.win.setTimeout(() => {
-          this.resetSelf({ maintainHidden: false });
-        }, dropDuration);
-      }
-
-      return this.resetSelf({ maintainHidden: true });
-    }
-
     const { win } = this.dndManager;
     win.clearTimeout(this.dragEnterTimeout);
     win.clearTimeout(this.dragLeaveTimeout);
+    this.clearMarker();
+    // Hover animation is deferred. A fast release is valid even before it starts.
+    const isTarget = primaryIntersection && this.sortables.has(primaryIntersection.entityId);
+    if (!dragPosition || !dragOriginHitbox || !dragEntity || !primaryIntersection) {
+      resetDroparea();
+      this.resetSelf({ maintainHidden: false });
+      return;
+    }
+    if (!isTarget && !this.isSorting && !this.hidden.size && !this.isPlaceholderActive) return;
     win.clearTimeout(this.dragEndTimeout);
-
     const dropHitbox = primaryIntersection?.getHitbox() || dragOriginHitbox;
     const dropDuration =
       dragEntity.scopeId === 'htmldnd'
@@ -265,6 +258,11 @@ export class SortManager {
     win.clearTimeout(this.dragLeaveTimeout);
     win.clearTimeout(this.dragEnterTimeout);
 
+    this.clearMarker();
+    if (dragEntity.getData().type === 'item' && !primaryIntersection.getData().acceptsSort) {
+      this.marker = this.sortables.get(id)[2];
+      this.marker.classList.add('kp-drop-before');
+    }
     this.dragEnterTimeout = win.setTimeout(() => {
       const dims = (this.hitboxDimensions = getHitboxDimensions(
         dragOriginHitbox,
@@ -317,6 +315,9 @@ export class SortManager {
 
   private dragLeaveTimeout = 0;
   handleDragLeave = ({ dragEntity, primaryIntersection }: DragEventData) => {
+    if (!this.sortables.has(primaryIntersection.entityId)) return;
+    this.clearMarker();
+    this.dndManager.win.clearTimeout(this.dragEnterTimeout);
     if (!this.isSorting) return;
 
     const { acceptsSort } = primaryIntersection.getData();

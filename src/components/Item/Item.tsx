@@ -205,6 +205,7 @@ export const DraggableItem = memo(function DraggableItem(props: DraggableItemPro
         measureRef.current = el;
         bindHandle(el);
       }}
+      data-item-id={props.item.id}
       className={c('item-wrapper')}
     >
       <div

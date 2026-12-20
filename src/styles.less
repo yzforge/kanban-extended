@@ -136,9 +136,6 @@ button.kanban-plugin__search-cancel-button .kanban-plugin__icon {
   padding-bottom: calc(1rem + var(--mobile-navbar-height));
 }
 
-.kanban-plugin__board.is-adding-lane > div {
-  padding-inline-end: calc(250px + 1rem);
-}
 
 .kanban-plugin__lane-wrapper {
   display: flex;
@@ -187,7 +184,7 @@ button.kanban-plugin__search-cancel-button .kanban-plugin__icon {
   position: absolute;
   top: 1rem;
   right: 1rem;
-  width: 250px;
+  width: min(274px, calc(100% - 2rem));
   background-color: var(--background-secondary);
   border-radius: 6px;
   border: 2px solid hsla(var(--interactive-accent-hsl), 0.7);
@@ -421,6 +418,7 @@ button.kanban-plugin__lane-settings-button + button.kanban-plugin__lane-settings
 
 .kanban-plugin__lane-items > .kanban-plugin__placeholder {
   flex-grow: 1;
+  min-height: 32px;
   &:only-child {
     height: 2.55em;
     border: 3px dashed rgba(var(--text-muted-rgb), 0.1);
@@ -1636,7 +1634,7 @@ body:not(.native-scrollbars) .kanban-plugin__scroll-container::-webkit-scrollbar
 
   .kanban-plugin__horizontal .kanban-plugin__lane-wrapper {
     flex: 1 1 0;
-    min-width: 190px;
+    min-width: min(240px, 100%);
     max-width: none;
     width: auto;
     margin-inline-end: 0;
@@ -3313,8 +3311,8 @@ button.kp-tl-today-btn {
 
 .kp-tl-meta-hint {
   margin-inline-start: auto;
-  font-size: 11px;
-  color: var(--text-faint);
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
 }
 
 .kp-timeline-body {
@@ -4878,4 +4876,121 @@ button.kp-priority-delete-btn {
   .kp-root .kp-view-tab .kanban-plugin__icon { display: inline-flex; }
   .kp-root .kp-toolbar .kp-view-tab { padding: 5px; }
   .kp-root .kp-filter-menu .kanban-plugin__icon { display: none; }
+}
+
+// Creation, drop targets and edit feedback are scoped to this pane.
+.kp-new-board {
+  display: grid;
+  gap: 14px;
+  label { display: grid; gap: 6px; font-size: var(--font-ui-small); min-width: 0; }
+  input, select { width: 100%; min-width: 0; }
+  .kp-form-error:empty { display: none; }
+}
+
+.kp-root {
+  .kanban-plugin__board .kanban-plugin__lane-form-wrapper {
+    position: relative;
+    inset: auto;
+    flex: none;
+    z-index: 1;
+    border: 1px solid var(--interactive-accent);
+    border-radius: 10px;
+    box-shadow: var(--shadow-s);
+  }
+  .kanban-plugin__lane-form-wrapper .kanban-plugin__checkbox-wrapper {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 10px 10px;
+    font-size: var(--font-ui-small);
+  }
+  .kanban-plugin__lane-input-actions { gap: 8px; }
+  .kanban-plugin__item-title, .kanban-plugin__lane-title {
+    overflow-wrap: anywhere;
+    min-width: 0;
+  }
+  .kanban-plugin__lane-header-wrapper { gap: 3px; }
+  .kanban-plugin__lane button.kanban-plugin__lane-settings-button {
+    background: transparent;
+    box-shadow: none;
+    padding: 4px;
+    &:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
+  }
+  .kanban-plugin__lane .kanban-plugin__lane-settings-button,
+  .kanban-plugin__item button.kanban-plugin__item-postfix-button,
+  button.kp-table-edit-btn, .kp-note-icon-actions button {
+    min-width: 26px;
+    min-height: 26px;
+    justify-content: center;
+    align-items: center;
+    margin: 0;
+  }
+  .kanban-plugin__item button.kanban-plugin__item-postfix-button {
+    visibility: visible;
+    opacity: 1;
+    background: transparent;
+    box-shadow: none;
+    &:hover, &:focus-visible {
+      background: var(--background-modifier-hover);
+      color: var(--text-normal);
+    }
+  }
+  :is(button, input, select, [tabindex]):focus-visible {
+    outline: 2px solid var(--interactive-accent);
+    outline-offset: 1px;
+  }
+  .kp-table-row:focus-within .kp-table-edit-btn,
+  .kp-swimlane-card:focus-within .kp-swimlane-card-actions { opacity: 1; pointer-events: auto; }
+  .kp-table-row { scroll-margin-block: 44px 8px; }
+  .kp-table-row.kp-row-moved td {
+    background-color: var(--text-selection);
+  }
+  .kp-table-filter-notice {
+    padding: 6px 14px;
+    color: var(--text-normal);
+    background: var(--background-secondary);
+    font-size: var(--font-ui-small);
+  }
+  .kp-tl-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    font-size: var(--font-ui-small);
+    color: var(--text-normal);
+  }
+  .kp-tl-lane-chip, .kp-tl-unscheduled-hint, .kp-tl-tick-sub, .kp-tl-milestone-label {
+    color: var(--text-muted);
+    font-size: var(--font-ui-smaller);
+  }
+  .kanban-plugin__lane:has(.kp-drop-before) {
+    border-color: var(--interactive-accent);
+    background-color: color-mix(in srgb, var(--interactive-accent) 6%, var(--background-secondary));
+  }
+  .kanban-plugin__lane-items .kp-drop-before {
+    position: relative;
+    &::before {
+      content: '';
+      position: absolute;
+      z-index: 2;
+      inset: -3px 3px auto;
+      height: 3px;
+      background: var(--interactive-accent);
+      border-radius: 3px;
+      pointer-events: none;
+    }
+  }
+  .kanban-plugin__lane-items > .kanban-plugin__placeholder.kp-drop-before {
+    border-radius: 6px;
+    background: var(--background-modifier-hover);
+  }
+  @media (hover: none) {
+    .kanban-plugin__item-postfix-button-wrapper {
+      position: static;
+      flex-wrap: wrap;
+      opacity: 1;
+      pointer-events: auto;
+      box-shadow: none;
+    }
+    .kp-table-edit-btn, .kp-swimlane-card-actions { opacity: 1; pointer-events: auto; }
+  }
 }

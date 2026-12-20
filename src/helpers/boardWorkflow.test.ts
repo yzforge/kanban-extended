@@ -4,7 +4,9 @@ import { before, describe, it } from 'node:test';
 
 // Bundle the real state manager, Markdown parser and serializer. Replace only
 // Obsidian integrations and rendering, without opening a vault or writing files.
-let StateManager,
+let SortManager,
+  DragManager,
+  StateManager,
   TFile,
   TFolder,
   getBoardModifiers,
@@ -20,6 +22,7 @@ before(async () => {
       export const getLanguage = () => 'zh';
       export const parseYaml = () => ({'kanban-plugin':'board'});
       export const stringifyYaml = () => 'kanban-plugin: board\\n';`,
+    'components/Item/helpers': 'export const handleDragOrPaste=()=>{};',
     'components/helpers': `let id=0;
       export const generateInstanceId=()=>String(++id);
       export const applyTemplate=async()=>{};
@@ -37,6 +40,8 @@ before(async () => {
   const result = await build({
     stdin: {
       contents: `export {StateManager} from './src/StateManager';
+      export {SortManager} from './src/dnd/managers/SortManager';
+      export {DragManager} from './src/dnd/managers/DragManager';
       export {TFile,TFolder} from 'obsidian';
       export {getBoardModifiers} from './src/helpers/boardModifiers';
       export {createOrOpenTaskDetailNote,createOrOpenProjectNoteDetail} from './src/helpers/taskNoteService';`,
@@ -60,6 +65,8 @@ before(async () => {
     ],
   });
   ({
+    SortManager,
+    DragManager,
     StateManager,
     TFile,
     TFolder,
@@ -296,5 +303,175 @@ describe('board workflow', () => {
     for (let i = 0; i < 30; i++) m.undo();
     assert.equal(m.state.data.notes[0].content, '1');
     assert.equal(m.canUndo, false);
+  });
+});
+
+describe('Board interaction regressions', () => {
+  function dropFixture() {
+    let drops = 0;
+    const queued = new Map();
+    let serial = 0;
+    const win = {
+      setTimeout(fn) {
+        queued.set(++serial, fn);
+        return serial;
+      },
+      clearTimeout(id) {
+        queued.delete(id);
+      },
+    };
+    const dragManager = new DragManager(
+      win,
+      { on() {}, off() {}, emit() {} },
+      new Map(),
+      new Map()
+    );
+    const sorter = new SortManager(
+      {
+        win,
+        dragManager,
+        onDrop() {
+          drops++;
+        },
+      },
+      'vertical'
+    );
+    const source = {
+      entityId: 'v:::card',
+      getPath: () => [0, 0],
+      getData: () => ({ type: 'item' }),
+    };
+    const tail = {
+      entityId: 'v:::tail',
+      getData: () => ({ type: 'placeholder', sortAxis: 'vertical' }),
+      getPath: () => [1, 1],
+      getHitbox: () => [120, 80, 220, 120],
+    };
+    const el = {
+      style: { getPropertyValue() {}, setProperty() {}, removeProperty() {} },
+      dataset: {},
+      classList: { add() {}, remove() {} },
+    };
+    sorter.registerSortable(tail.entityId, tail, el, el);
+    const event = {
+      dragEntity: source,
+      dragPosition: { x: 160, y: 85 },
+      dragEntityMargin: [0, 0, 0, 0],
+      dragOriginHitbox: [0, 0, 100, 50],
+      primaryIntersection: tail,
+    };
+    return {
+      sorter,
+      dragManager,
+      event,
+      flush() {
+        for (const [id, fn] of queued) {
+          queued.delete(id);
+          fn();
+        }
+        return drops;
+      },
+    };
+  }
+  it('commits a drop released before the hover animation starts, exactly once', () => {
+    const { sorter, event, flush } = dropFixture();
+    sorter.handleDragEnter(event);
+    sorter.handleDragEnd(event);
+    assert.equal(flush(), 1);
+    assert.equal(sorter.isSorting, false);
+  });
+  it('does not re-activate hover after leaving a list within one frame', () => {
+    const { sorter, event, flush } = dropFixture();
+    sorter.handleDragEnter(event);
+    sorter.handleDragLeave(event);
+    assert.equal(flush(), 0);
+    assert.equal(sorter.isSorting, false);
+  });
+  it('clears the target and does not commit a cancelled pointer gesture', () => {
+    const { sorter, dragManager, event, flush } = dropFixture();
+    Object.assign(dragManager, event);
+    dragManager.emitter.emit = (kind, data) => {
+      if (kind === 'dragLeave') sorter.handleDragLeave(data);
+      if (kind === 'dragEnd') sorter.handleDragEnd(data);
+    };
+    sorter.handleDragEnter(event);
+    dragManager.dragEnd(true);
+    assert.equal(flush(), 0);
+    assert.equal(sorter.isSorting, false);
+    assert.equal(dragManager.primaryIntersection, undefined);
+  });
+  it('prefers the tail under the pointer over the overlapping last card', () => {
+    const { dragManager, event } = dropFixture();
+    const last = {
+      entityId: 'other',
+      getHitbox: () => [120, 20, 220, 76],
+      getData: () => ({ type: 'item' }),
+    };
+    const tail = event.primaryIntersection;
+    dragManager.dragPosition = event.dragPosition;
+    dragManager.handleHitboxIntersect(
+      [120, 55, 220, 105],
+      event.dragEntity,
+      [last.getHitbox(), tail.getHitbox()],
+      [last, tail]
+    );
+    assert.equal(dragManager.primaryIntersection, tail);
+  });
+});
+
+describe('Large boards, split panes and Markdown', () => {
+  for (const size of [100, 300, 500]) {
+    it('preserves ' + size + ' cards across edits, a filtered move, undo and reload', async () => {
+      const lines = Array.from(
+        { length: size },
+        (_, i) => '- [ ] Card ' + i + ' #P' + (i % 4) + ' #demo @{2026-12-20} ^item-' + i
+      );
+      const m = await open(sample.replace(/- \[ \] 测试[^\n]*/, lines.join('\n')));
+      const first = m.getAView();
+      const other = { ...first };
+      await m.registerView(other, first.data, false);
+      const tasks = m.state.children[0].children;
+      assert.equal(tasks.length, size);
+      const selected = tasks.filter((item) => item.data.metadata.priority === 'P1').at(-1);
+      for (let i = 0; i < 12; i++) {
+        assert.ok(m.updateItemMetadata([0, i], { titleFirstLine: 'Edited ' + i }));
+      }
+      assert.ok(m.updateItemMetadata(m.findTask(selected.id).path, { laneIndex: 1 }));
+      assert.equal(m.state.children[1].children[0].id, selected.id);
+      assert.equal(first.data, other.data);
+      m.undo();
+      assert.equal(first.data, other.data);
+      assert.deepEqual(
+        m.state.children[0].children.map((i) => i.id),
+        tasks.map((i) => i.id)
+      );
+      const reloaded = await open(other.data.replace('Edited 1 #', 'Edited by hand #'));
+      const rows = reloaded.state.children[0].children;
+      assert.equal(rows.length, size);
+      assert.ok(rows[1].data.titleRaw.includes('Edited by hand'));
+      assert.equal(rows[1].data.metadata.priority, 'P1');
+      assert.equal(rows[1].data.metadata.dueDateStr, '2026-12-20');
+      assert.equal(new Set(rows.map((i) => i.data.blockId)).size, size);
+      assert.equal(reloaded.state.data.notes.length, 3);
+    });
+  }
+  it('rejects blank columns and inserts a named column without modifying its neighbours', async () => {
+    const m = await open();
+    const view = m.getAView();
+    view.getViewState = () => [false, true];
+    view.setViewState = () => {};
+    const mod = getBoardModifiers(view, m);
+    const draft = { ...m.state.children[0], children: [], id: 'new', data: { title: '   ' } };
+    const md = view.data;
+    assert.equal(mod.insertLane([1], draft), false);
+    assert.equal(view.data, md);
+    draft.data.title = 'Review';
+    assert.ok(mod.insertLane([1], draft));
+    assert.deepEqual(
+      m.state.children.map((l) => l.data.title),
+      ['未完成', 'Review', '已完成']
+    );
+    assert.deepEqual(m.state.data.settings['list-collapse'], [false, false, true]);
+    assert.equal((await open(view.data)).state.children[1].data.title, 'Review');
   });
 });

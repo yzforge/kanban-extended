@@ -25,6 +25,7 @@ interface MarkdownEditorProps {
   value?: string;
   className: string;
   placeholder?: string;
+  focusOnMount?: boolean;
 }
 
 export function allowNewLine(stateManager: StateManager, mod: boolean, shift: boolean) {
@@ -106,6 +107,7 @@ export function MarkdownEditor({
   editState,
   value,
   placeholder,
+  focusOnMount,
 }: MarkdownEditorProps) {
   const { view, stateManager } = useContext(KanbanContext);
   const elRef = useRef<HTMLDivElement>();
@@ -227,6 +229,7 @@ export function MarkdownEditor({
 
     controller.editMode = editor;
     editor.set(value || '');
+    if (focusOnMount) cm.focus();
     if (isEditing(editState)) {
       cm.dispatch({
         userEvent: 'select.pointer',

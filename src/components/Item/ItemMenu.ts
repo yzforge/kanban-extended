@@ -36,7 +36,9 @@ export function useItemMenu({
 }: UseItemMenuParams) {
   return useCallback(
     (e: MouseEvent) => {
-      const coordinates = { x: e.clientX, y: e.clientY };
+      const trigger = e.currentTarget as HTMLElement;
+      const rect = e.type === 'click' && e.detail === 0 && trigger?.getBoundingClientRect?.();
+      const coordinates = rect ? { x: rect.left, y: rect.bottom } : { x: e.clientX, y: e.clientY };
       const hasDate = !!item.data.metadata.date;
       const hasTime = !!item.data.metadata.time;
 

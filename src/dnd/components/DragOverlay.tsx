@@ -47,6 +47,8 @@ export function DragOverlay({ children }: DragOverlayProps) {
   useEffect(() => {
     if (!dndManager) return;
 
+    const win = dndManager.win;
+    let hideTimer = 0;
     let dragOriginHitbox: Hitbox = emptyHitbox;
 
     const dragStart = ({
@@ -58,6 +60,7 @@ export function DragOverlay({ children }: DragOverlayProps) {
       if (!dragEntity || !dragPosition || !dragOrigin) {
         return;
       }
+      win.clearTimeout(hideTimer);
       dragOriginHitbox = dragEntity.getHitbox();
       setDragEntity(dragEntity);
       setStyles(getDragOverlayStyles(dragPosition, dragOrigin, dragOriginHitbox, dragEntityMargin));
@@ -101,7 +104,7 @@ export function DragOverlay({ children }: DragOverlayProps) {
           )
         );
 
-        activeWindow.setTimeout(() => {
+        hideTimer = win.setTimeout(() => {
           setDragEntity(undefined);
           setStyles(undefined);
         }, dropDuration);
@@ -117,6 +120,7 @@ export function DragOverlay({ children }: DragOverlayProps) {
     emitter.on('dragEnd', dragEnd);
 
     return () => {
+      win.clearTimeout(hideTimer);
       emitter.off('dragStart', dragStart);
       emitter.off('dragMove', dragMove);
       emitter.off('dragEnd', dragEnd);

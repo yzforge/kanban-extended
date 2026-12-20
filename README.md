@@ -51,7 +51,15 @@ Built as an actively maintained derivative of [`obsidian-kanban`](https://github
 
 ---
 
-## Everyday shortcuts in 1.2.0
+## Working with boards in 1.3.0
+
+- Choose a name and folder before creating a board. Starting from a folder selects it by default. Existing files are never overwritten.
+- Add a list or insert one on either side of a neighbouring list. Type a name and press Enter to create it or Escape to cancel. To set a limit, use a name like `Review (4)`.
+- The insertion line marks the drop position, including the space below the last card. Escape cancels a drag. You can also use **Move to list** in a card’s menu.
+- In the table, changing status keeps the current sort and briefly highlights the moved row. A notice explains when the active filters hide it.
+- In the timeline a diamond marks a due date and a bar spans a date range. Hover for the dates and duration.
+
+## Everyday shortcuts
 
 - Click a completed, open, overdue or due-soon count to filter tasks. Click again to clear that filter. Notes have their own search. In narrow panes, check the overflow menu for collapsed actions.
 - Click a priority or date badge to edit it. Type `Review feedback #P1 #frontend @{2026-12-21}` when creating a task. A single date is a due date.

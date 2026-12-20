@@ -131,7 +131,7 @@ kanban-plugin: board
 ## 本地开发
 
 ```bash
-npm install
+npm run setup
 npm test          # 运行单元测试
 npm run typecheck # 运行 TypeScript 类型检查
 npm run build     # 构建生产产物 main.js 与 styles.css
@@ -143,12 +143,16 @@ npm run build     # 构建生产产物 main.js 与 styles.css
 OBSIDIAN_PLUGIN_DIR="/path/to/vault/.obsidian/plugins/kanban-extended" npm run build:deploy
 ```
 
+请使用 `.nvmrc` 指定的 Node 和 `package.json` 指定的配套 npm。项目通过 `npm ci` 按锁文件安装依赖。升级依赖时请单独核对锁文件差异。
+
 ### 维护者发布
 
-在维护者的开发仓库里，用 `git config --local kanbanExtended.pluginDir "/path/to/vault/.obsidian/plugins/kanban-extended"` 指定已安装插件的目录，并启用 [AGENTS.md](AGENTS.md) 中的发布流程。
-在 `main` 分支同步三个版本文件，检查并暂存本轮改动后，运行 `npm run release -- "提交说明"`。
-脚本会执行测试、检查、构建和扫描，把原程序备份到 Git 目录，再安装、提交并只推送主分支及本次版本标签。
-发布后核对 GitHub Actions 和三个附件。只做本地验证时使用上面的 `build:deploy`。
+用 `git config --local kanbanExtended.pluginDir "/path/to/vault/.obsidian/plugins/kanban-extended"` 指定已安装插件的目录，在当前仓库启用[发布流程](AGENTS.md)。维护者需要已登录且可访问 Actions、发布和构建证明的 GitHub CLI。
+
+1. 运行 `npm run bump -- X.Y.Z`，检查四个版本文件，在 `main` 分支暂存本轮改动。
+2. 运行 `npm run release -- "提交说明"`。脚本按锁文件全新安装依赖，测试并构建，把三个产物的 SHA-256 摘要写入 `release-checksums.json`，再提交并一起推送主分支及本次标签。
+3. Actions 重新构建，摘要全部一致才发布。本地脚本等待成功，下载发行文件，核对内容及来源证明对应的提交和标签，备份旧程序后仅安装这三个文件。方便时重载 Obsidian。
+4. 若发布成功但安装中断，在同一标签对应的提交运行 `npm run release:install` 重试。若本地产物已变动，先执行 `npm run setup && npm run build`。仅本地验证时用 `build:deploy`。
 
 ---
 

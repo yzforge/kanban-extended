@@ -9,15 +9,22 @@ publish on ordinary saves, builds, test runs, or documentation-only edits.
 
 1. Inspect Git status and the target plugin ID first. Preserve unrelated edits,
    vault data and local settings. If the release scope is unclear, stop before publishing.
-2. Use the requested version, or increment the patch version for fixes and the
-   minor version for features. Match package.json, manifest.json and versions.json.
-3. Stage only reviewed release files. Check the diff for credentials and private
-   paths. Run `npm run release -- "commit message"` from main. This runs checks,
-   backs up and installs the three runtime files, commits the staged tree,
-   archives conflicting original Kanban tags locally and pushes main and the new
-   version tag together. Never push all tags or force-push.
-4. Wait for GitHub Actions. Verify main, the tag and the release commit, check
-   all three downloadable assets and the published manifest. Report the release
-   link and installation status. Do not restart Obsidian automatically.
-5. On failure, inspect local and remote state. Resume the failed step only.
-   Never replace an existing published tag or create another release just to retry.
+2. Use the requested version or increment patch for fixes and minor for features.
+   Run `npm run bump -- X.Y.Z` to update package.json, package-lock.json, manifest.json
+   and versions.json. Never regenerate the lock from an existing node_modules directory.
+3. Use the exact Node in .nvmrc and bundled npm in package.json. The maintainer's
+   project-local runtime is selected automatically when present. Stage only
+   reviewed files, checking the diff for credentials and private paths.
+4. Run `npm run release -- "commit message"` on main. Wait for it to finish.
+   It runs npm ci, tests, typecheck, lint, production build and scanning, records
+   the three digests, commits and pushes only main and the version tag. Original
+   Kanban tag conflicts are archived locally. Never force-push or push all tags.
+5. GitHub Actions independently rebuilds and checks the committed digests before
+   publishing. The local command waits for success, verifies the release files
+   and GitHub provenance against that tag and commit, then backs up and installs
+   the verified assets. Report the release URL and installation status separately.
+   Never restart Obsidian automatically.
+6. On failure inspect Git and Actions first. Resume only the failed step. After
+   a successful release, retry verification and installation with
+   `npm run release:install` at the tagged commit. Never overwrite a published
+   tag or issue another version merely to retry installation.

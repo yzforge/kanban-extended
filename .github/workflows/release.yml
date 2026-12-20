@@ -3,7 +3,7 @@ name: Release Kanban Extended
 on:
   push:
     tags:
-      - '*'
+      - '[0-9]+.[0-9]+.[0-9]+'
   workflow_dispatch:
     inputs:
       release_tag:
@@ -30,27 +30,11 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '22.x'
+          node-version-file: '.nvmrc'
+          cache: npm
 
-      - name: Install dependencies
-        run: npm install
-
-      - name: Run unit tests
-        run: npm test
-
-      - name: Run typecheck
-        run: npm run typecheck
-
-      - name: Build production bundle
-        run: npm run build
-
-      - name: Verify release artifacts
-        run: |
-          node -e 'if (require("./manifest.json").version !== process.env.RELEASE_TAG) process.exit(1)'
-          test -f main.js
-          test -f manifest.json
-          test -f styles.css
-          ls -lh main.js manifest.json styles.css
+      - name: Clean install, test and verify all three release digests
+        run: node scripts/toolchain.mjs node scripts/build-release.mjs --verify
 
       - name: Attest build provenance
         uses: actions/attest-build-provenance@v2

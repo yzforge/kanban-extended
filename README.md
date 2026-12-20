@@ -135,7 +135,7 @@ kanban-plugin: board
 ## Development
 
 ```bash
-npm install
+npm run setup
 npm test          # Run unit tests
 npm run typecheck # Run TypeScript check
 npm run build     # Build production main.js & styles.css
@@ -147,16 +147,17 @@ Local vault deploy helper:
 OBSIDIAN_PLUGIN_DIR="/path/to/vault/.obsidian/plugins/kanban-extended" npm run build:deploy
 ```
 
+Select the exact Node version in `.nvmrc` with the bundled npm listed in `package.json`.
+The project uses `npm ci` with the committed lockfile. Change dependencies deliberately and review the lockfile diff.
+
 ### Maintainer release
 
-For the upstream maintainer, configure the existing plugin directory once with
-`git config --local kanbanExtended.pluginDir "/path/to/vault/.obsidian/plugins/kanban-extended"`.
-This opts this checkout into the release routine described in [AGENTS.md](AGENTS.md).
-After updating the three version files and staging only the reviewed changes on
-`main`, run `npm run release -- "release commit message"`. It tests, builds, scans,
-backs up the installed program files under the Git directory, deploys, commits
-and pushes only the branch and release tag. Check the GitHub Actions result and
-release assets before announcing the update. For local testing use `build:deploy` instead.
+Set the existing installation once using `git config --local kanbanExtended.pluginDir "/path/to/vault/.obsidian/plugins/kanban-extended"`. This opts the local checkout into [the release routine](AGENTS.md). The maintainer needs GitHub CLI with access to Actions, releases and attestations.
+
+1. Run `npm run bump -- X.Y.Z` and review all four version files. Stage the intended changes on `main`.
+2. Run `npm run release -- "commit message"`. The command clean-installs, tests and builds, records the three SHA-256 digests in `release-checksums.json`, then commits and pushes the branch and version tag together.
+3. Actions verifies the digests before publishing. The local command waits, downloads the release, checks the bytes and signed provenance against the commit and tag, backs up the installed program under the Git directory and installs only those three files. Reload Obsidian when convenient.
+4. If the release succeeded but installation was interrupted, run `npm run release:install` from the same tagged commit. Restore local build outputs first with `npm run setup && npm run build` if needed. For local-only testing use `build:deploy`.
 
 ---
 

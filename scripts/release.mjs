@@ -1,14 +1,14 @@
 import { strict as assert } from 'node:assert';
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, lstatSync, mkdtempSync, readFileSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { writeFileSync } from 'node:fs';
+
+import { checkVersions, digests, json } from './artifacts.mjs';
+import { checkTarget } from './installation.mjs';
 
 const run = (cmd, ...args) => execFileSync(cmd, args, { stdio: 'inherit' });
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
-const json = (file) => JSON.parse(readFileSync(file, 'utf8'));
-const { id, version, minAppVersion } = json('manifest.json');
+const { version } = json('manifest.json');
 const ref = 'refs/tags/' + version;
-const files = ['main.js', 'styles.css', 'manifest.json'];
 const parent = git('rev-parse', 'HEAD');
 const target =
   process.env.OBSIDIAN_PLUGIN_DIR || git('config', '--local', '--get', 'kanbanExtended.pluginDir');
@@ -27,32 +27,18 @@ function checkWorkspace() {
   return git('write-tree');
 }
 
-function checkTarget() {
-  assert.equal(id, 'kanban-extended');
-  assert.equal(basename(resolve(target)), id);
-  assert.equal(basename(dirname(resolve(target))), 'plugins');
-  assert.ok(lstatSync(target).isDirectory());
-  for (const f of files) assert.ok(lstatSync(join(target, f)).isFile());
-  const installed = json(join(target, 'manifest.json'));
-  assert.equal(installed.id, id);
-  assert.ok(
-    [previous.version, version].includes(installed.version),
-    'Verify the installed version first.'
-  );
-  return installed.version;
-}
-
-const tree = checkWorkspace();
+const initialTree = checkWorkspace();
 const previous = JSON.parse(git('show', 'HEAD:manifest.json'));
 assert.match(version, /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/);
-assert.equal(json('package.json').version, version);
-assert.equal(json('versions.json')[version], minAppVersion);
-assert.equal(previous.id, id);
+checkVersions(version);
+assert.equal(previous.id, 'kanban-extended');
 assert.ok(
   version.localeCompare(previous.version, 'en', { numeric: true }) > 0,
   'Bump version first.'
 );
-checkTarget();
+checkTarget(target, previous.version, version);
+execFileSync('gh', ['api', 'repos/yzforge/kanban-extended', '--silent']);
+execFileSync('gh', ['attestation', 'verify', '--help']);
 assert.match(
   git('remote', 'get-url', '--push', 'origin'),
   /^(https:\/\/github\.com\/|git@github\.com:)yzforge\/kanban-extended(\.git)?$/
@@ -71,30 +57,11 @@ if (old) {
   assert.ok(!saved || saved === old, 'Conflicting local upstream archive.');
 }
 
-run('npm', 'test');
-for (const task of ['typecheck', 'lint', 'build']) run('npm', 'run', task);
-run(process.execPath, '--check', 'main.js');
-run(process.execPath, 'scripts/check-release.mjs');
-assert.equal(checkWorkspace(), tree);
-
-const installed = checkTarget();
-const backup = mkdtempSync(
-  join(git('rev-parse', '--absolute-git-dir'), 'backup-' + installed + '-')
-);
-for (const f of files) copyFileSync(join(target, f), join(backup, f));
-console.log('Backup:', backup);
-try {
-  execFileSync(process.execPath, ['scripts/deploy.mjs'], {
-    stdio: 'inherit',
-    env: { ...process.env, OBSIDIAN_PLUGIN_DIR: target },
-  });
-  for (const f of files) assert.ok(readFileSync(f).equals(readFileSync(join(target, f))), f);
-} catch (err) {
-  for (const f of files) copyFileSync(join(backup, f), join(target, f));
-  throw err;
-}
-
-assert.equal(checkWorkspace(), tree);
+run(process.execPath, 'scripts/build-release.mjs');
+assert.equal(checkWorkspace(), initialTree);
+writeFileSync('release-checksums.json', JSON.stringify(digests(), null, 2) + '\n');
+git('add', '--', 'release-checksums.json');
+const tree = checkWorkspace();
 run('git', 'commit', '-m', process.argv[2] || 'Release Kanban Extended ' + version);
 const commit = git('rev-parse', 'HEAD');
 assert.equal(git('rev-parse', 'HEAD^{tree}'), tree);
@@ -111,9 +78,5 @@ run(
   'refs/heads/main:refs/heads/main',
   ref + ':' + ref
 );
-console.log(
-  'Pushed',
-  commit,
-  version,
-  '— check the Release Kanban Extended workflow and its three assets.'
-);
+console.log('Pushed', commit, version);
+run(process.execPath, 'scripts/install-release.mjs');

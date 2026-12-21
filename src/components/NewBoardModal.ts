@@ -1,4 +1,4 @@
-import { App, Modal, Notice, TFile, TFolder, normalizePath } from 'obsidian';
+import { App, Modal, Notice, TFile, TFolder, Vault, normalizePath } from 'obsidian';
 import { boardName } from 'src/helpers/boardName';
 import { bi, t } from 'src/lang/helpers';
 import { getBasicFrontmatter } from 'src/parsers/common';
@@ -20,13 +20,15 @@ export class NewBoardModal extends Modal {
     const name = title.createEl('input', { type: 'text', placeholder: t('Untitled Kanban') });
     const location = form.createEl('label', { text: bi('保存位置', 'Save to') });
     const folder = location.createEl('select', { cls: 'dropdown' });
-    const folders = [
-      vault.getRoot(),
-      ...vault
-        .getAllFolders()
-        .filter((f) => !f.isRoot())
-        .sort((a, b) => a.path.localeCompare(b.path)),
-    ];
+    const root = vault.getRoot();
+    const subFolders: TFolder[] = [];
+    Vault.recurseChildren(root, (f) => {
+      if (f instanceof TFolder && !f.isRoot()) {
+        subFolders.push(f);
+      }
+    });
+    subFolders.sort((a, b) => a.path.localeCompare(b.path));
+    const folders = [root, ...subFolders];
     for (const f of folders) {
       folder.createEl('option', {
         value: f.path,

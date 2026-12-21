@@ -359,8 +359,11 @@ export function showAttachments(r: Request, event: MouseEvent) {
           i
             .setIcon('folder')
             .setTitle(bi('在文件列表中显示', 'Reveal in file explorer · ') + file.name)
-            .onClick(async () => {
-              await m.app.workspace.revealLeaf(explorer);
+            .onClick(() => {
+              const root = explorer.getRoot();
+              if (root === m.app.workspace.leftSplit) m.app.workspace.leftSplit.expand();
+              else if (root === m.app.workspace.rightSplit) m.app.workspace.rightSplit.expand();
+              m.app.workspace.setActiveLeaf(explorer, { focus: true });
               view.revealInFolder(file);
             })
         );

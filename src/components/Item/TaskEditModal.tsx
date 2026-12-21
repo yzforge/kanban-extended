@@ -1,6 +1,7 @@
 import classcat from 'classcat';
-import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'preact/compat';
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/compat';
 import { StateManager } from 'src/StateManager';
+import { stripCanvasLinkForDisplay } from 'src/helpers/noteCanvas';
 import {
   PriorityLevel,
   readTaskFields,
@@ -17,7 +18,12 @@ import {
   updateTaskRawTitle,
   taskBody,
 } from 'src/helpers/taskMetadata';
-import { createOrOpenTaskDetailNote, getLinkedTaskNote } from 'src/helpers/taskNoteService';
+import {
+  createOrOpenTaskCanvas,
+  createOrOpenTaskDetailNote,
+  getLinkedProjectCanvas,
+  getLinkedTaskNote,
+} from 'src/helpers/taskNoteService';
 import { bi, getLocaleCode } from 'src/lang/helpers';
 import { getTaskStatusDone } from 'src/parsers/helpers/inlineMetadata';
 import { defaultDateTrigger } from 'src/settingHelpers';
@@ -49,14 +55,18 @@ export const TaskEditModal = memo(function TaskEditModal({
   const priorityLevels = useMemo(() => stateManager.getPriorityLevels(), [stateManager]);
   const isEdit = request.mode === 'edit' && !!request.item && !!request.path;
   const hasLinkedNote = isEdit && request.item ? !!getLinkedTaskNote(stateManager, request.item) : false;
+  const hasLinkedCanvas =
+    isEdit && request.item ? !!getLinkedProjectCanvas(stateManager, request.item.data.titleRaw) : false;
 
   const initialStrippedTitle = useMemo(() => {
     if (!isEdit || !request.item) return '';
-    return stripStructuredMetadataFromFirstLine(
-      request.item.data.titleRaw,
-      dateTrigger,
-      true,
-      priorityLevels
+    return stripCanvasLinkForDisplay(
+      stripStructuredMetadataFromFirstLine(
+        request.item.data.titleRaw,
+        dateTrigger,
+        true,
+        priorityLevels
+      )
     );
   }, [isEdit, request.item, dateTrigger, priorityLevels]);
 
@@ -96,7 +106,9 @@ export const TaskEditModal = memo(function TaskEditModal({
   const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
+  // Set initial focus before the first paint. A deferred effect can steal
+  // focus back from the description after the user has started typing.
+  useLayoutEffect(() => {
     inputRef.current?.focus();
     if (isEdit && inputRef.current) {
       inputRef.current.select();
@@ -152,7 +164,7 @@ export const TaskEditModal = memo(function TaskEditModal({
   }, [tagDraft, priorityLevels]);
 
   const handleSubmit = useCallback(
-    async (e?: Event, detail = false) => {
+    async (e?: Event, postAction: 'none' | 'note' | 'canvas' = 'none') => {
       e?.preventDefault();
       if (saving.current) return;
       if (laneIndex < 0) {
@@ -196,9 +208,16 @@ export const TaskEditModal = memo(function TaskEditModal({
       const normalizedDue = dueDateStr.trim() || null;
 
       if (isEdit && request.path) {
-        const titleChanged = trimmedTitle !== stripStructuredMetadataFromFirstLine(
-          baseline.current.data.titleRaw, dateTrigger, true, priorityLevels
-        );
+        const titleChanged =
+          trimmedTitle !==
+          stripCanvasLinkForDisplay(
+            stripStructuredMetadataFromFirstLine(
+              baseline.current.data.titleRaw,
+              dateTrigger,
+              true,
+              priorityLevels
+            )
+          );
         const current = stateManager.findTask(baseline.current.id);
         if (!current || current.item.data.titleRaw !== baseline.current.data.titleRaw ||
             current.item.data.checkChar !== baseline.current.data.checkChar || current.lane.id !== sourceLane.current) {
@@ -222,7 +241,7 @@ export const TaskEditModal = memo(function TaskEditModal({
         if (!saved) return;
         baseline.current = saved.item;
         sourceLane.current = saved.lane.id;
-        if (detail) {
+        if (postAction !== 'none') {
           saving.current = true;
           setBusy(true);
           try {
@@ -240,7 +259,23 @@ export const TaskEditModal = memo(function TaskEditModal({
             return;
           }
           onClose();
-          await createOrOpenTaskDetailNote({stateManager, boardModifiers, item: live.item, path: live.path, laneTitle: live.lane.data.title});
+          if (postAction === 'canvas') {
+            await createOrOpenTaskCanvas({
+              stateManager,
+              boardModifiers,
+              item: live.item,
+              path: live.path,
+              laneTitle: live.lane.data.title,
+            });
+          } else {
+            await createOrOpenTaskDetailNote({
+              stateManager,
+              boardModifiers,
+              item: live.item,
+              path: live.path,
+              laneTitle: live.lane.data.title,
+            });
+          }
           return;
         }
       } else {
@@ -691,19 +726,34 @@ export const TaskEditModal = memo(function TaskEditModal({
 
           <div className="kp-modal-footer kp-modal-footer-split">
             {isEdit && request.item && request.path ? (
-              <button
-                type="button"
-                className="kp-btn-note"
-                disabled={busy}
-                onClick={(e) => void handleSubmit(e, true)}
-              >
-                <Icon name={hasLinkedNote ? 'lucide-file-text' : 'lucide-file-plus-2'} />
-                <span>
-                  {hasLinkedNote
-                    ? bi('保存并打开详情', 'Save & open detail')
-                    : bi('保存并创建详情', 'Save & create detail')}
-                </span>
-              </button>
+              <div className="kp-modal-footer-left">
+                <button
+                  type="button"
+                  className="kp-btn-note"
+                  disabled={busy}
+                  onClick={(e) => void handleSubmit(e, 'note')}
+                >
+                  <Icon name={hasLinkedNote ? 'lucide-file-text' : 'lucide-file-plus-2'} />
+                  <span>
+                    {hasLinkedNote
+                      ? bi('保存并打开详情', 'Save & open detail')
+                      : bi('保存并创建详情', 'Save & create detail')}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="kp-btn-note"
+                  disabled={busy}
+                  onClick={(e) => void handleSubmit(e, 'canvas')}
+                >
+                  <Icon name="lucide-workflow" />
+                  <span>
+                    {hasLinkedCanvas
+                      ? bi('保存并打开导图', 'Save & open canvas')
+                      : bi('保存并创建导图', 'Save & create canvas')}
+                  </span>
+                </button>
+              </div>
             ) : (
               <span />
             )}

@@ -1,3 +1,4 @@
+import classcat from 'classcat';
 import Preact from 'preact/compat';
 import { Dispatch, StateUpdater } from 'preact/hooks';
 import { bi, t } from 'src/lang/helpers';
@@ -13,6 +14,8 @@ interface ItemMenuButtonProps {
   onQuickEdit?: () => void;
   onCreateOrOpenNote?: () => void;
   hasLinkedNote?: boolean;
+  onCreateOrOpenCanvas?: () => void;
+  hasLinkedCanvas?: boolean;
 }
 
 export const ItemMenuButton = Preact.memo(function ItemMenuButton({
@@ -22,6 +25,8 @@ export const ItemMenuButton = Preact.memo(function ItemMenuButton({
   onQuickEdit,
   onCreateOrOpenNote,
   hasLinkedNote,
+  onCreateOrOpenCanvas,
+  hasLinkedCanvas,
 }: ItemMenuButtonProps) {
   const ignoreAttr = Preact.useMemo(() => {
     if (editState) {
@@ -33,8 +38,16 @@ export const ItemMenuButton = Preact.memo(function ItemMenuButton({
     return {};
   }, [editState]);
 
+  const hasIndicators = !isEditing(editState) && (!!hasLinkedNote || !!hasLinkedCanvas);
+
   return (
-    <div {...ignoreAttr} className={c('item-postfix-button-wrapper')}>
+    <div
+      {...ignoreAttr}
+      className={classcat([
+        c('item-postfix-button-wrapper'),
+        { 'has-linked-indicators': hasIndicators },
+      ])}
+    >
       {isEditing(editState) ? (
         <button
           type="button"
@@ -57,7 +70,11 @@ export const ItemMenuButton = Preact.memo(function ItemMenuButton({
                 e.stopPropagation();
                 onCreateOrOpenNote();
               }}
-              className={`${c('item-postfix-button')} clickable-icon`}
+              className={classcat([
+                c('item-postfix-button'),
+                'clickable-icon',
+                { 'is-linked-indicator': !!hasLinkedNote },
+              ])}
               aria-label={
                 hasLinkedNote
                   ? bi('打开任务详情文档', 'Open task detail note')
@@ -65,6 +82,30 @@ export const ItemMenuButton = Preact.memo(function ItemMenuButton({
               }
             >
               <Icon name={hasLinkedNote ? 'lucide-file-text' : 'lucide-file-plus-2'} />
+            </button>
+          )}
+          {onCreateOrOpenCanvas && (
+            <button
+              type="button"
+              data-ignore-drag={true}
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                e.stopPropagation();
+                onCreateOrOpenCanvas();
+              }}
+              className={classcat([
+                c('item-postfix-button'),
+                'is-canvas',
+                'clickable-icon',
+                { 'is-linked-indicator': !!hasLinkedCanvas },
+              ])}
+              aria-label={
+                hasLinkedCanvas
+                  ? bi('打开白板导图', 'Open canvas')
+                  : bi('创建白板导图 (.canvas)', 'Create canvas (.canvas)')
+              }
+            >
+              <Icon name="lucide-workflow" />
             </button>
           )}
           {onQuickEdit && (

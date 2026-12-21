@@ -1,3 +1,9 @@
+import {
+  detachCanvasLinkFromNote,
+  findCanvasLinkSpan,
+  stripTrailingCanvasLink,
+} from './noteCanvas.ts';
+
 export type PriorityLevel = string;
 
 export type PriorityColorKey = 'red' | 'orange' | 'yellow' | 'green' | 'blue' | 'purple' | 'gray';
@@ -128,23 +134,10 @@ export function getDefaultPresetTags(locale: 'zh' | 'en' = 'zh'): readonly strin
   return locale === 'en' ? DEFAULT_PRESET_TAGS_EN : DEFAULT_PRESET_TAGS;
 }
 
-export type SemanticTagTone =
-  | 'backend'
-  | 'bug'
-  | 'docs'
-  | 'arch'
-  | 'ops'
-  | 'frontend'
-  | 'default';
+export type SemanticTagTone = 'backend' | 'bug' | 'docs' | 'arch' | 'ops' | 'frontend' | 'default';
 
 export type SemanticStatusTone =
-  | 'idea'
-  | 'todo'
-  | 'doing'
-  | 'verify'
-  | 'blocked'
-  | 'done'
-  | 'default';
+  'idea' | 'todo' | 'doing' | 'verify' | 'blocked' | 'done' | 'default';
 
 export function getSemanticStatusTone(laneTitle: string | null | undefined): SemanticStatusTone {
   if (!laneTitle) return 'default';
@@ -152,7 +145,12 @@ export function getSemanticStatusTone(laneTitle: string | null | undefined): Sem
   if (!key) return 'default';
 
   // Only infer an unmarked finish column from a whole status, never "未完成" or "Not done".
-  if (/^(已完成|完成|done|completed|closed|released|已上线)$/i.test(key.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''))) return 'done';
+  if (
+    /^(已完成|完成|done|completed|closed|released|已上线)$/i.test(
+      key.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')
+    )
+  )
+    return 'done';
   if (/(阻塞|挂起|暂停|blocked|hold|paused)/.test(key)) return 'blocked';
   if (/(待验证|验证|测试|待发布|评审|review|verify|testing|qa|staging)/.test(key)) return 'verify';
   if (/(进行中|开发中|处理中|doing|in\s*progress|wip|active)/.test(key)) return 'doing';
@@ -193,12 +191,16 @@ export function findReopenLaneIndex(
   currentLaneIndex: number
 ): number {
   const doingIdx = lanes.findIndex(
-    (l) => !isCompletedLane(l.title, l.shouldMarkItemsComplete) && getSemanticStatusTone(l.title) === 'doing'
+    (l) =>
+      !isCompletedLane(l.title, l.shouldMarkItemsComplete) &&
+      getSemanticStatusTone(l.title) === 'doing'
   );
   if (doingIdx >= 0) return doingIdx;
 
   const todoIdx = lanes.findIndex(
-    (l) => !isCompletedLane(l.title, l.shouldMarkItemsComplete) && getSemanticStatusTone(l.title) === 'todo'
+    (l) =>
+      !isCompletedLane(l.title, l.shouldMarkItemsComplete) &&
+      getSemanticStatusTone(l.title) === 'todo'
   );
   if (todoIdx >= 0) return todoIdx;
 
@@ -224,14 +226,21 @@ export function sanitizeTaskNoteFileName(
   return clean.length > 80 ? clean.slice(0, 80).trim() : clean;
 }
 
-export function sanitizeProjectNoteFileName(
-  content: string,
-  locale: 'zh' | 'en' = 'zh'
-): string {
+function splitCanvasLinkFromLine(firstLine: string) {
+  const span = findCanvasLinkSpan(firstLine);
+  if (!span) return { baseLine: firstLine, canvasSuffix: '' };
+  const { rest, standaloneAlias } = stripTrailingCanvasLink(firstLine);
+  return { baseLine: standaloneAlias || rest, canvasSuffix: ' ' + span.raw };
+}
+
+export function sanitizeProjectNoteFileName(content: string, locale: 'zh' | 'en' = 'zh'): string {
   const [firstLine] = splitFirstLine(content);
-  const plain = firstLine
+  const { baseLine } = splitCanvasLinkFromLine(firstLine);
+  const plain = baseLine
     .replace(/!?\[\[([^\]|]+)\|([^\]]+)\]\]/g, '$2')
-    .replace(/!?\[\[([^\]]+)\]\]/g, '$1')
+    .replace(/!?\[\[([^\]]+)\]\]/g, (_, target: string) =>
+      (target.split('#')[0].split('/').pop() || target).replace(/\.md$/i, '')
+    )
     .replace(/!?\[([^\]]+)\]\([^)]+\)/g, '$1')
     .replace(/`([^`]+)`/g, '$1')
     .replace(/[\\/:*?"<>|#^[\]]+/g, ' ')
@@ -254,22 +263,30 @@ export function sanitizeLinkDisplayAlias(text: string): string {
 /**
  * Extracts the link target when the first line of a project note is a standalone
  * WikiLink ([[target]] / [[target|alias]]) or Markdown link ([label](target)).
- * Returns null if the line contains surrounding prose so inline links are never misclassified.
+ * Ignores any trailing .canvas link so .md and .canvas links coexist cleanly.
  */
 export function extractStandaloneNoteLinkTarget(content: string): string | null {
   const [firstLine] = splitFirstLine(content);
-  const trimmed = firstLine.trim();
+  const { baseLine } = splitCanvasLinkFromLine(firstLine);
+  const trimmed = baseLine.trim();
   if (!trimmed) return null;
 
   const wikiMatch = trimmed.match(/^\[\[([^\]|]+)(?:\|[^\]]+)?\]\]$/);
   if (wikiMatch) {
-    return wikiMatch[1].trim() || null;
+    const target = wikiMatch[1].trim();
+    if (
+      !target ||
+      /\.(canvas|png|jpe?g|gif|svg|webp|pdf|mp[34]|wav|zip|mov)$/i.test(target.split('#')[0])
+    )
+      return null;
+    return target;
   }
 
   const mdMatch = trimmed.match(/^\[[^\]]+\]\(([^)]+)\)$/);
   if (mdMatch) {
     const rawTarget = mdMatch[1].trim();
-    if (/^https?:\/\//i.test(rawTarget)) return null;
+    if (/^(?:[a-z][\w+.-]*:|\/\/)/i.test(rawTarget) || !/\.md$/i.test(rawTarget.split('#')[0]))
+      return null;
     try {
       return decodeURIComponent(rawTarget);
     } catch {
@@ -281,21 +298,23 @@ export function extractStandaloneNoteLinkTarget(content: string): string | null 
 }
 
 /**
- * Replaces the first line of a project note with a clickable detail-note link
- * while preserving any multi-line body below the first line.
+ * Replaces the first line body of a project note with a clickable detail-note link
+ * while preserving any trailing .canvas link and multi-line body below the first line.
  */
 export function linkProjectNoteContent(content: string, markdownLink: string): string {
-  const [, rest] = splitFirstLine(content);
-  return markdownLink.trim() + rest;
+  const [firstLine, rest] = splitFirstLine(content);
+  const { canvasSuffix } = splitCanvasLinkFromLine(firstLine);
+  return markdownLink.trim() + canvasSuffix + rest;
 }
 
 /**
  * Unwraps a standalone project-note detail link on the first line back to plain text,
- * preserving any subsequent lines.
+ * preserving any trailing .canvas link and subsequent lines.
  */
 export function unlinkProjectNoteContent(content: string): string {
   const [firstLine, rest] = splitFirstLine(content);
-  const trimmed = firstLine.trim();
+  const { baseLine, canvasSuffix } = splitCanvasLinkFromLine(firstLine);
+  const trimmed = baseLine.trim();
   if (!trimmed) return content;
 
   let plainTitle: string | null = null;
@@ -303,6 +322,7 @@ export function unlinkProjectNoteContent(content: string): string {
   const wikiMatch = trimmed.match(/^\[\[([^\]|]+)(?:\|([^\]]+))?\]\]$/);
   if (wikiMatch) {
     const target = wikiMatch[1].trim();
+    if (/\.canvas$/i.test(target)) return content;
     const alias = wikiMatch[2]?.trim();
     if (alias) {
       plainTitle = alias;
@@ -312,13 +332,17 @@ export function unlinkProjectNoteContent(content: string): string {
     }
   } else {
     const mdMatch = trimmed.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
-    if (mdMatch && !/^https?:\/\//i.test(mdMatch[2].trim())) {
+    if (
+      mdMatch &&
+      !/^https?:\/\//i.test(mdMatch[2].trim()) &&
+      !/\.canvas$/i.test(mdMatch[2].trim())
+    ) {
       plainTitle = mdMatch[1].trim();
     }
   }
 
   if (!plainTitle) return content;
-  return plainTitle + rest;
+  return plainTitle + canvasSuffix + rest;
 }
 
 export function buildDefaultProjectNoteContent(params: {
@@ -327,6 +351,43 @@ export function buildDefaultProjectNoteContent(params: {
 }): string {
   const sourceTarget = params.boardLink || params.boardBasename;
   return ['---', `source: "[[${sourceTarget}]]"`, '---', ''].join('\n');
+}
+
+/**
+ * Formats a task or project-note Markdown string for clean card display:
+ * - Always removes any trailing .canvas link on line 1 so raw "导图" / "Canvas" link text never clutters cards.
+ * - When unwrapStandaloneMdLink is true, unwraps a standalone first-line .md WikiLink/Markdown link
+ *   into crisp plain text (while preserving mid-sentence inline prose links untouched).
+ */
+export function formatCardTitleForDisplay(
+  markdown: string,
+  options: { unwrapStandaloneMdLink?: boolean } = {}
+): string {
+  const [firstLine, rest] = splitFirstLine(markdown);
+  const { baseLine } = splitCanvasLinkFromLine(firstLine);
+  let displayFirst = baseLine.trimEnd();
+
+  if (options.unwrapStandaloneMdLink) {
+    const trimmed = displayFirst.trim();
+    const wikiMatch = trimmed.match(/^\[\[([^\]|]+)(?:\|([^\]]+))?\]\]$/);
+    if (wikiMatch && !/\.canvas$/i.test(wikiMatch[1].trim())) {
+      const target = wikiMatch[1].trim();
+      const alias = wikiMatch[2]?.trim();
+      displayFirst =
+        alias || (target.split('#')[0].split('/').pop() || target).replace(/\.md$/i, '').trim();
+    } else {
+      const mdMatch = trimmed.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+      if (
+        mdMatch &&
+        !/^https?:\/\//i.test(mdMatch[2].trim()) &&
+        !/\.canvas$/i.test(mdMatch[2].trim())
+      ) {
+        displayFirst = mdMatch[1].trim();
+      }
+    }
+  }
+
+  return displayFirst + rest;
 }
 
 /**
@@ -346,23 +407,107 @@ export function linkTaskTitleInRawTitle(
   const tags = extractOrdinaryTagsFromRawTitle(firstLine, dateTrigger, priorities);
   const blockIdMatch = firstLine.match(/(\s+\^[a-zA-Z0-9-]+)$/);
   const blockIdSuffix = blockIdMatch ? blockIdMatch[1] : '';
+  const body = stripStructuredMetadataFromFirstLine(
+    firstLine,
+    dateTrigger,
+    true,
+    priorities
+  ).trim();
+  const { canvasSuffix: existingCanvasSuffix } = splitCanvasLinkFromLine(body);
+  const nextHasCanvasSuffix = !!findCanvasLinkSpan(markdownLink.trim());
 
   let rebuilt = markdownLink.trim();
+  if (existingCanvasSuffix && !nextHasCanvasSuffix) {
+    rebuilt += existingCanvasSuffix;
+  }
   if (blockIdSuffix) {
     rebuilt += blockIdSuffix;
   }
 
   rebuilt = setPriorityInRawTitle(rebuilt, priority, dateTrigger, priorities);
-  rebuilt = setDateRangeInRawTitle(rebuilt, dates.startDateStr, dates.dueDateStr, dateTrigger, priorities);
+  rebuilt = setDateRangeInRawTitle(
+    rebuilt,
+    dates.startDateStr,
+    dates.dueDateStr,
+    dateTrigger,
+    priorities
+  );
   rebuilt = setTagsInRawTitle(rebuilt, tags, dateTrigger, priorities);
 
   return rebuilt + rest;
 }
 
 /**
+ * Attaches (or replaces) a .canvas WikiLink/Markdown link on a task's first line right after
+ * the title/detail-note body, preserving priority (#P0-#P3), dates (@{...}), ordinary tags (#...),
+ * block-ids (^id), and indented multi-line body.
+ */
+export function attachCanvasLinkToTaskRawTitle(
+  titleRaw: string,
+  canvasMarkdownLink: string,
+  dateTrigger: string = '@',
+  priorities: readonly PriorityConfigItem[] = DEFAULT_PRIORITY_LEVELS
+): string {
+  const link = canvasMarkdownLink.trim();
+  if (!link) return titleRaw;
+
+  const [firstLine, rest] = splitFirstLine(titleRaw);
+  const priority = extractPriorityFromRawTitle(firstLine, dateTrigger, priorities);
+  const dates = extractDateRangeFromRawTitle(firstLine, dateTrigger, priorities);
+  const tags = extractOrdinaryTagsFromRawTitle(firstLine, dateTrigger, priorities);
+  const blockIdMatch = firstLine.match(/(\s+\^[a-zA-Z0-9-]+)$/);
+  const blockIdSuffix = blockIdMatch ? blockIdMatch[1] : '';
+
+  const body = stripStructuredMetadataFromFirstLine(
+    firstLine,
+    dateTrigger,
+    true,
+    priorities
+  ).trim();
+  const { baseLine } = splitCanvasLinkFromLine(body);
+  const cleanBase = baseLine.trim();
+
+  let rebuilt = cleanBase ? `${cleanBase} ${link}` : link;
+  if (blockIdSuffix) {
+    rebuilt += blockIdSuffix;
+  }
+
+  rebuilt = setPriorityInRawTitle(rebuilt, priority, dateTrigger, priorities);
+  rebuilt = setDateRangeInRawTitle(
+    rebuilt,
+    dates.startDateStr,
+    dates.dueDateStr,
+    dateTrigger,
+    priorities
+  );
+  rebuilt = setTagsInRawTitle(rebuilt, tags, dateTrigger, priorities);
+
+  return rebuilt + rest;
+}
+
+/**
+ * Extracts the link target if a task's first line body (excluding priority, dates, tags, block-id,
+ * and any .canvas link) is a standalone WikiLink or Markdown link to a detail note.
+ */
+export function extractStandaloneTaskLinkTarget(
+  titleRaw: string,
+  dateTrigger: string = '@',
+  priorities: readonly PriorityConfigItem[] = DEFAULT_PRIORITY_LEVELS
+): string | null {
+  const [firstLine] = splitFirstLine(titleRaw);
+  const body = stripStructuredMetadataFromFirstLine(
+    firstLine,
+    dateTrigger,
+    true,
+    priorities
+  ).trim();
+  return extractStandaloneNoteLinkTarget(body);
+}
+
+/**
  * Unwraps a standalone task-detail WikiLink or Markdown link on the first line back to plain text,
  * strictly preserving priority tags, dates (@{...}), ordinary tags (#...), block-ids (^id),
- * and indented sublists. Leaves tasks whose title contains surrounding prose untouched.
+ * trailing .canvas links, and indented sublists. Leaves tasks whose title contains surrounding prose untouched.
  */
 export function unlinkTaskTitleInRawTitle(
   titleRaw: string,
@@ -370,30 +515,29 @@ export function unlinkTaskTitleInRawTitle(
   priorities: readonly PriorityConfigItem[] = DEFAULT_PRIORITY_LEVELS
 ): string {
   const [firstLine] = splitFirstLine(titleRaw);
-  const body = stripStructuredMetadataFromFirstLine(firstLine, dateTrigger, true, priorities).trim();
+  const body = stripStructuredMetadataFromFirstLine(
+    firstLine,
+    dateTrigger,
+    true,
+    priorities
+  ).trim();
   if (!body) return titleRaw;
 
-  let plainTitle: string | null = null;
+  if (!extractStandaloneNoteLinkTarget(body)) return titleRaw;
+  return linkTaskTitleInRawTitle(titleRaw, unlinkProjectNoteContent(body), dateTrigger, priorities);
+}
 
-  const wikiMatch = body.match(/^\[\[([^\]|]+)(?:\|([^\]]+))?\]\]$/);
-  if (wikiMatch) {
-    const target = wikiMatch[1].trim();
-    const alias = wikiMatch[2]?.trim();
-    if (alias) {
-      plainTitle = alias;
-    } else {
-      const base = target.split('#')[0].split('/').pop() || target;
-      plainTitle = base.replace(/\.md$/i, '').trim();
-    }
-  } else {
-    const mdMatch = body.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
-    if (mdMatch) {
-      plainTitle = mdMatch[1].trim();
-    }
-  }
-
-  if (!plainTitle) return titleRaw;
-  return linkTaskTitleInRawTitle(titleRaw, plainTitle, dateTrigger, priorities);
+export function detachCanvasLinkFromTask(
+  raw: string,
+  trigger: string,
+  levels: readonly PriorityConfigItem[],
+  matches?: (target: string) => boolean
+) {
+  const body = stripStructuredMetadataFromFirstLine(raw, trigger, true, levels);
+  const span = findCanvasLinkSpan(body);
+  if (!span || (matches && !matches(span.target))) return raw;
+  if (span.isStandalone) return raw.replace(span.raw, () => span.standaloneAlias);
+  return detachCanvasLinkFromNote(raw, matches);
 }
 
 export function buildDefaultTaskNoteContent(params: {
@@ -415,9 +559,7 @@ export function buildDefaultTaskNoteContent(params: {
   if (params.startDateStr) fmLines.push(`start: ${params.startDateStr}`);
   if (params.dueDateStr) fmLines.push(`due: ${params.dueDateStr}`);
 
-  const cleanTags = (params.tags || [])
-    .map((t) => t.replace(/^#+/, '').trim())
-    .filter(Boolean);
+  const cleanTags = (params.tags || []).map((t) => t.replace(/^#+/, '').trim()).filter(Boolean);
   if (cleanTags.length > 0) {
     fmLines.push('tags:');
     cleanTags.forEach((t) => fmLines.push(`  - ${t}`));
@@ -586,9 +728,7 @@ export function isValidIsoDate(str: string | null | undefined): str is string {
   if (month < 1 || month > 12 || day < 1 || day > 31) return false;
 
   const d = new Date(Date.UTC(year, month - 1, day));
-  return (
-    d.getUTCFullYear() === year && d.getUTCMonth() === month - 1 && d.getUTCDate() === day
-  );
+  return d.getUTCFullYear() === year && d.getUTCMonth() === month - 1 && d.getUTCDate() === day;
 }
 
 export function parseDateRangeString(raw: string | null | undefined): ParsedDateRange {
@@ -937,7 +1077,9 @@ export function setPriorityInRawTitle(
     priorities
   );
 
-  const canonicalPriority = priority ? normalizePriority(priority, priorities) || sanitizePriorityId(priority) : null;
+  const canonicalPriority = priority
+    ? normalizePriority(priority, priorities) || sanitizePriorityId(priority)
+    : null;
   let nextFirstLine: string;
 
   if (!canonicalPriority) {
@@ -951,9 +1093,7 @@ export function setPriorityInRawTitle(
   } else {
     // Insert right before date token, or before trailing ordinary tags, or before blockId
     const insertIdx =
-      dateSpans.length > 0
-        ? dateSpans[0].start
-        : Math.min(firstTrailingTagStart, blockIdStart);
+      dateSpans.length > 0 ? dateSpans[0].start : Math.min(firstTrailingTagStart, blockIdStart);
     nextFirstLine = insertTokenAt(firstLine, insertIdx, `#${canonicalPriority}`);
   }
 
@@ -982,8 +1122,7 @@ export function setDateRangeInRawTitle(
   } else if (dateSpans.length > 0) {
     const [first, ...duplicates] = dateSpans;
     const withoutDupes = removeSpans(firstLine, duplicates);
-    nextFirstLine =
-      withoutDupes.slice(0, first.start) + formatted + withoutDupes.slice(first.end);
+    nextFirstLine = withoutDupes.slice(0, first.start) + formatted + withoutDupes.slice(first.end);
   } else {
     // Insert right after priority span if present, else before trailing ordinary tags / blockId
     const insertIdx =
@@ -1108,8 +1247,12 @@ export function stripStructuredMetadataFromFirstLine(
 ): string {
   const [firstLine] = splitFirstLine(titleRaw);
   const { prioritySpans, dateSpans, tagSpans } = scanFirstLine(firstLine, dateTrigger, priorities);
-  const spans = stripTags ? [...prioritySpans, ...dateSpans, ...tagSpans] : [...prioritySpans, ...dateSpans];
-  return removeSpans(firstLine, spans).replace(/\s+\^[a-zA-Z0-9-]+$/, '').trim();
+  const spans = stripTags
+    ? [...prioritySpans, ...dateSpans, ...tagSpans]
+    : [...prioritySpans, ...dateSpans];
+  return removeSpans(firstLine, spans)
+    .replace(/\s+\^[a-zA-Z0-9-]+$/, '')
+    .trim();
 }
 
 export function stripAllMetadataForDisplay(
@@ -1118,7 +1261,8 @@ export function stripAllMetadataForDisplay(
   priorities: readonly PriorityConfigItem[] = DEFAULT_PRIORITY_LEVELS
 ): string {
   const stripped = stripStructuredMetadataFromFirstLine(titleRaw, dateTrigger, true, priorities);
-  return stripped
+  const { baseLine } = splitCanvasLinkFromLine(stripped);
+  return baseLine
     .replace(/!?\[\[([^\]|]+)\|([^\]]+)\]\]/g, '$2')
     .replace(/!?\[\[([^\]]+)\]\]/g, '$1')
     .replace(/!?\[([^\]]+)\]\([^)]+\)/g, '$1')
@@ -1146,9 +1290,13 @@ export function updateTaskRawTitle(
     const existingTags = extractOrdinaryTagsFromRawTitle(firstLine, dateTrigger, priorities);
     const blockIdMatch = firstLine.match(/(\s+\^[a-zA-Z0-9-]+)$/);
     const blockIdSuffix = blockIdMatch ? blockIdMatch[1] : '';
+    const existingCanvasSpan = findCanvasLinkSpan(firstLine);
 
     // Start from user-edited first line
     let rebuilt = updates.titleFirstLine.trim();
+    if (existingCanvasSpan && !findCanvasLinkSpan(rebuilt)) {
+      rebuilt = rebuilt ? `${rebuilt} ${existingCanvasSpan.raw}` : existingCanvasSpan.raw;
+    }
     if (blockIdSuffix && !rebuilt.endsWith(blockIdSuffix.trim())) {
       rebuilt += blockIdSuffix;
     }
@@ -1220,14 +1368,23 @@ export function computeBoardProgress(
 
 export type ProgressFilter = 'done' | 'open' | 'overdue' | 'due-soon' | null;
 
-export function matchesProgress(filter: ProgressFilter, done: boolean, due: string | null | undefined, today: string) {
+export function matchesProgress(
+  filter: ProgressFilter,
+  done: boolean,
+  due: string | null | undefined,
+  today: string
+) {
   if (!filter) return true;
   if (filter === 'open') return !done;
   if (filter === 'done') return done;
   return getDateUrgency(due, done, today) === filter;
 }
 
-export function readTaskFields(raw: string, trigger: string, levels: readonly PriorityConfigItem[]) {
+export function readTaskFields(
+  raw: string,
+  trigger: string,
+  levels: readonly PriorityConfigItem[]
+) {
   return {
     priority: extractPriorityFromRawTitle(raw, trigger, levels),
     ...extractDateRangeFromRawTitle(raw, trigger, levels),
@@ -1239,7 +1396,8 @@ export type SchedulePreset = 'today' | 'tomorrow' | 'week' | 'next';
 
 export function scheduleRange(today: string, preset: SchedulePreset) {
   const sunday = addIsoDays(today, (7 - new Date(today + 'T00:00:00Z').getUTCDay()) % 7);
-  if (preset === 'next') return { startDateStr: addIsoDays(sunday, 1), dueDateStr: addIsoDays(sunday, 7) };
+  if (preset === 'next')
+    return { startDateStr: addIsoDays(sunday, 1), dueDateStr: addIsoDays(sunday, 7) };
   if (preset === 'week' && sunday !== today) return { startDateStr: today, dueDateStr: sunday };
   return { startDateStr: null, dueDateStr: preset === 'tomorrow' ? addIsoDays(today, 1) : today };
 }
@@ -1247,15 +1405,19 @@ export function scheduleRange(today: string, preset: SchedulePreset) {
 export function scheduleOptions(today: string, locale: 'zh' | 'en') {
   const year = today.slice(0, 4);
   const date = (iso: string) => (iso.startsWith(year) ? iso.slice(5).replace('-', '/') : iso);
-  const labels = locale === 'zh'
-    ? { today: '今天截止', tomorrow: '明天截止', week: '本周剩余', next: '下周' }
-    : { today: 'Due today', tomorrow: 'Due tomorrow', week: 'Rest of week', next: 'Next week' };
+  const labels =
+    locale === 'zh'
+      ? { today: '今天截止', tomorrow: '明天截止', week: '本周剩余', next: '下周' }
+      : { today: 'Due today', tomorrow: 'Due tomorrow', week: 'Rest of week', next: 'Next week' };
   return (['today', 'tomorrow', 'week', 'next'] as const).map((preset) => {
     const range = scheduleRange(today, preset);
     const { startDateStr, dueDateStr } = range;
-    const label = preset === 'week' && !startDateStr
-      ? (locale === 'zh' ? '本周截止' : 'Due this Sunday')
-      : labels[preset];
+    const label =
+      preset === 'week' && !startDateStr
+        ? locale === 'zh'
+          ? '本周截止'
+          : 'Due this Sunday'
+        : labels[preset];
     const dates = startDateStr ? date(startDateStr) + ' – ' + date(dueDateStr) : date(dueDateStr);
     return { preset, range, label: label + ' (' + dates + ')' };
   });

@@ -22,13 +22,22 @@ import {
 } from 'src/helpers/swimlane';
 import {
   PriorityLevel,
-  isCompletedLane,
+  formatCardTitleForDisplay,
   formatDateBadgeText,
   getDateUrgency,
   getSemanticStatusTone,
+  isCompletedLane,
   stripStructuredMetadataFromFirstLine,
 } from 'src/helpers/taskMetadata';
-import { createOrOpenTaskDetailNote, getLinkedTaskNote } from 'src/helpers/taskNoteService';
+import {
+  createOrOpenTaskCanvas,
+  createOrOpenTaskDetailNote,
+  getLinkedProjectCanvas,
+  getLinkedTaskNote,
+  missingLinks,
+  showAttachments,
+  openExistingVaultFile,
+} from 'src/helpers/taskNoteService';
 import { bi, getLocaleCode, isChineseLocale } from 'src/lang/helpers';
 
 import { Icon } from '../Icon/Icon';
@@ -98,6 +107,7 @@ const SwimlaneCard = memo(function SwimlaneCard({
   const { stateManager, boardModifiers, openTaskModal } = useContext(KanbanContext);
   const [, setEditState] = useState<EditState>(EditingState.cancel);
   const path = useMemo(() => [laneIndex, laneItemIndex], [laneIndex, laneItemIndex]);
+  const titlePointerStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const onOpenQuickEdit = useCallback(() => {
     if (openTaskModal) {
@@ -181,13 +191,37 @@ const SwimlaneCard = memo(function SwimlaneCard({
   const dateUrgency = getDateUrgency(item.data.metadata.dueDateStr, item.data.checked);
   const tags = item.data.metadata.tags || [];
   const hasFooter = !!dateBadgeText || tags.length > 0;
-  const hasLinkedNote = !!getLinkedTaskNote(stateManager, item);
+  const linkedNote = getLinkedTaskNote(stateManager, item);
+  const linkedCanvas = getLinkedProjectCanvas(stateManager, item.data.titleRaw);
+  const primaryLinkedFile = linkedNote || linkedCanvas;
+  const missing = missingLinks(stateManager, item, linkedNote, linkedCanvas);
+  const hasLinkedNote = !!linkedNote;
+  const hasLinkedCanvas = !!linkedCanvas;
+  const indicatorCount = (hasLinkedNote ? 1 : 0) + (hasLinkedCanvas ? 1 : 0);
+  const displayTitle = formatCardTitleForDisplay(item.data.title, {
+    unwrapStandaloneMdLink: hasLinkedNote || !!missing.length,
+  });
 
   const onCreateOrOpenNote = useCallback(
     (e: MouseEvent) => {
       e.stopPropagation();
       const laneTitle = stateManager.state?.children?.[laneIndex]?.data.title;
       void createOrOpenTaskDetailNote({
+        stateManager,
+        boardModifiers,
+        item,
+        path,
+        laneTitle,
+      });
+    },
+    [stateManager, boardModifiers, item, path, laneIndex]
+  );
+
+  const onCreateOrOpenCanvas = useCallback(
+    (e: MouseEvent) => {
+      e.stopPropagation();
+      const laneTitle = stateManager.state?.children?.[laneIndex]?.data.title;
+      void createOrOpenTaskCanvas({
         stateManager,
         boardModifiers,
         item,
@@ -219,7 +253,15 @@ const SwimlaneCard = memo(function SwimlaneCard({
       onContextMenu={onContextMenu}
       onPointerDown={onPointerDown as any}
     >
-      <div className="kp-swimlane-card-top">
+      <div
+        className={classcat([
+          'kp-swimlane-card-top',
+          {
+            'kp-has-one-indicator': indicatorCount === 1,
+            'kp-has-two-indicators': indicatorCount === 2,
+          },
+        ])}
+      >
         <ItemCheckbox
           boardModifiers={boardModifiers}
           item={item}
@@ -227,17 +269,61 @@ const SwimlaneCard = memo(function SwimlaneCard({
           shouldMarkItemsComplete={shouldMarkItemsComplete}
           stateManager={stateManager}
         />
-        <div className="kp-swimlane-card-body">
+        <div
+          className={classcat([
+            'kp-swimlane-card-body',
+            'kp-item-title-row',
+            { 'has-linked-detail': !!primaryLinkedFile },
+          ])}
+          onPointerDown={(e) => {
+            if (!primaryLinkedFile || e.button !== 0) return;
+            titlePointerStartRef.current = { x: e.clientX, y: e.clientY };
+          }}
+          onClick={(e) => {
+            if (!primaryLinkedFile) return;
+            const target = e.target as HTMLElement | null;
+            if (target?.closest('a, button, input, .clickable-icon')) return;
+            const start = titlePointerStartRef.current;
+            titlePointerStartRef.current = null;
+            if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5) return;
+            if (activeWindow.getSelection()?.toString()) return;
+            e.stopPropagation();
+            void openExistingVaultFile(stateManager, primaryLinkedFile);
+          }}
+        >
           <MarkdownRenderer
             entityId={item.id}
             className={c('item-markdown')}
-            markdownString={item.data.title}
+            markdownString={displayTitle}
             searchQuery={searchQuery}
           />
+          {missing.length > 0 && (
+            <button
+              type="button"
+              className="kp-file-warning"
+              data-ignore-drag={true}
+              title={missing.join(', ')}
+              onClick={(e) => {
+                e.stopPropagation();
+                showAttachments({ stateManager, boardModifiers, item, path }, e);
+              }}
+            >
+              {bi('修复失效链接', 'Repair link')}
+            </button>
+          )}
         </div>
-        <div className="kp-swimlane-card-actions">
-          <a
-            className={classcat(['kp-card-action-btn clickable-icon', { 'is-linked': hasLinkedNote }])}
+        <div
+          className={classcat([
+            'kp-swimlane-card-actions',
+            { 'has-linked-indicators': indicatorCount > 0 },
+          ])}
+        >
+          <button
+            type="button"
+            className={classcat([
+              'kp-card-action-btn clickable-icon',
+              { 'is-linked': hasLinkedNote, 'is-linked-indicator': hasLinkedNote },
+            ])}
             aria-label={
               hasLinkedNote
                 ? bi('打开任务详情文档', 'Open task detail note')
@@ -246,8 +332,24 @@ const SwimlaneCard = memo(function SwimlaneCard({
             onClick={onCreateOrOpenNote as any}
           >
             <Icon name={hasLinkedNote ? 'lucide-file-text' : 'lucide-file-plus-2'} />
-          </a>
-          <a
+          </button>
+          <button
+            type="button"
+            className={classcat([
+              'kp-card-action-btn is-canvas clickable-icon',
+              { 'is-linked': hasLinkedCanvas, 'is-linked-indicator': hasLinkedCanvas },
+            ])}
+            aria-label={
+              hasLinkedCanvas
+                ? bi('打开白板导图', 'Open canvas')
+                : bi('创建白板导图 (.canvas)', 'Create canvas (.canvas)')
+            }
+            onClick={onCreateOrOpenCanvas as any}
+          >
+            <Icon name="lucide-workflow" />
+          </button>
+          <button
+            type="button"
             className="kp-card-action-btn clickable-icon"
             aria-label={bi('编辑任务属性', 'Edit task properties')}
             onClick={(e) => {
@@ -256,8 +358,9 @@ const SwimlaneCard = memo(function SwimlaneCard({
             }}
           >
             <Icon name="lucide-pencil" />
-          </a>
-          <a
+          </button>
+          <button
+            type="button"
             className="kp-card-action-btn clickable-icon"
             aria-label={bi('更多操作', 'More options')}
             onClick={(e) => {
@@ -266,16 +369,19 @@ const SwimlaneCard = memo(function SwimlaneCard({
             }}
           >
             <Icon name="lucide-more-vertical" />
-          </a>
+          </button>
         </div>
       </div>
 
       {hasFooter && (
         <div className="kp-card-pills kp-swimlane-card-pills">
           {dateBadgeText && (
-            <button type="button" className={classcat(['kp-pill', 'kp-date-pill', 'is-'+dateUrgency])}
+            <button
+              type="button"
+              className={classcat(['kp-pill', 'kp-date-pill', 'is-' + dateUrgency])}
               aria-label={bi('点击修改日期', 'Click to edit dates')}
-              onClick={e => showFieldMenu(e, stateManager, item, 'date', onOpenQuickEdit)}>
+              onClick={(e) => showFieldMenu(e, stateManager, item, 'date', onOpenQuickEdit)}
+            >
               <Icon name="lucide-calendar" />
               <span>{dateBadgeText}</span>
             </button>
@@ -301,7 +407,10 @@ export const SwimlaneBoard = memo(function SwimlaneBoard({
   const { openTaskModal, view } = useContext(KanbanContext);
   const search = useContext(SearchContext);
 
-  const [collapsedRows, setCollapsedRows] = useSessionState<Record<string, boolean>>('swimlane.rows', {});
+  const [collapsedRows, setCollapsedRows] = useSessionState<Record<string, boolean>>(
+    'swimlane.rows',
+    {}
+  );
   const [zoomLevel, setZoomLevel] = useSessionState<number>('swimlane.zoom', 1);
   const [activeDrag, setActiveDrag] = useState<ActiveDragState | null>(null);
   const [dropIndicator, setDropIndicator] = useState<DropIndicator | null>(null);
@@ -463,17 +572,20 @@ export const SwimlaneBoard = memo(function SwimlaneBoard({
 
       const viewport = wrapperRef.current?.querySelector<HTMLElement>('.kp-swimlane-viewport');
       let frame = 0;
-      let x = startX, y = startY;
+      let x = startX,
+        y = startY;
       const pan = () => {
         frame = 0;
         if (!viewport) return;
         const r = viewport.getBoundingClientRect();
         if (x < r.left || x > r.right || y < r.top || y > r.bottom) return;
-        const step = (a: number, b: number) => Math.round(Math.max(0, 48-b)/3 - Math.max(0, 48-a)/3);
-        const left = viewport.scrollLeft, top = viewport.scrollTop;
-        viewport.scrollBy(step(x-r.left, r.right-x), step(y-r.top, r.bottom-y));
+        const step = (a: number, b: number) =>
+          Math.round(Math.max(0, 48 - b) / 3 - Math.max(0, 48 - a) / 3);
+        const left = viewport.scrollLeft,
+          top = viewport.scrollTop;
+        viewport.scrollBy(step(x - r.left, r.right - x), step(y - r.top, r.bottom - y));
         if (left !== viewport.scrollLeft || top !== viewport.scrollTop) {
-          hitTest(x,y);
+          hitTest(x, y);
           frame = win.requestAnimationFrame(pan);
         }
       };
@@ -521,7 +633,11 @@ export const SwimlaneBoard = memo(function SwimlaneBoard({
         if (!isDragging || !commit || !target) return;
 
         const currentLanes = lanesRef.current;
-        if (currentLanes[payload.fromLaneIndex]?.children[payload.fromItemIndex]?.id !== payload.itemId) return;
+        if (
+          currentLanes[payload.fromLaneIndex]?.children[payload.fromItemIndex]?.id !==
+          payload.itemId
+        )
+          return;
         const currentMatrix = matrixRef.current;
         const destLane = currentLanes[target.laneIndex];
         const targetRow = rowByKeyRef.current[target.rowKey];
@@ -722,9 +838,18 @@ export const SwimlaneBoard = memo(function SwimlaneBoard({
                           key={`${row.key}-${lane.id}`}
                           data-sl-cell="1"
                           // eslint-disable-next-line react/no-unknown-property -- Preact uses native onDblClick event prop
-                          onDblClick={e => {
-                            if (isCollapsed || isDraggingAny || (e.target as HTMLElement).closest('button,[data-sl-card]')) return;
-                            openTaskModal?.({ mode: 'create', laneIndex: laneIdx, defaultPriority: row.priority });
+                          onDblClick={(e) => {
+                            if (
+                              isCollapsed ||
+                              isDraggingAny ||
+                              (e.target as HTMLElement).closest('button,[data-sl-card]')
+                            )
+                              return;
+                            openTaskModal?.({
+                              mode: 'create',
+                              laneIndex: laneIdx,
+                              defaultPriority: row.priority,
+                            });
                           }}
                           data-sl-lane={laneIdx}
                           data-sl-row={row.key}
@@ -766,7 +891,10 @@ export const SwimlaneBoard = memo(function SwimlaneBoard({
                                       laneIndex={laneIdx}
                                       laneItemIndex={laneItemIndex}
                                       rowKey={row.key}
-                                      shouldMarkItemsComplete={isCompletedLane(lane.data.title, lane.data.shouldMarkItemsComplete)}
+                                      shouldMarkItemsComplete={isCompletedLane(
+                                        lane.data.title,
+                                        lane.data.shouldMarkItemsComplete
+                                      )}
                                       isDragging={isCardDragging}
                                       dropPosition={cardDropPos}
                                       searchQuery={search?.query || undefined}

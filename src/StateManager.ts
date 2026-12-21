@@ -12,11 +12,15 @@ import {
 import { Board, BoardTemplate, Item, ProjectNote } from './components/types';
 import { Path } from './dnd/types';
 import { getEntityFromPath, moveEntity, updateParentEntity } from './dnd/util/data';
+import { matchesDeleted } from './helpers/boardFiles';
+import { detachCanvasLinkFromNote } from './helpers/noteCanvas';
 import {
   PriorityConfigItem,
   TaskMetadataUpdate,
   PriorityLevel,
+  detachCanvasLinkFromTask,
   extractStandaloneNoteLinkTarget,
+  extractStandaloneTaskLinkTarget,
   findCompletedLaneIndex,
   findReopenLaneIndex,
   getDefaultPresetTags,
@@ -367,8 +371,11 @@ export class StateManager {
       'preset-tags': this.getSettingRaw('preset-tags', suppliedSettings) || [
         ...getDefaultPresetTags(getLocaleCode()),
       ],
-      'task-note-subfolder': this.getSettingRaw('task-note-subfolder', suppliedSettings) ?? 'tasks',
+      'board-docs-subfolder':
+        this.getSettingRaw('board-docs-subfolder', suppliedSettings) ?? 'docs',
       'task-note-open-mode': this.getSettingRaw('task-note-open-mode', suppliedSettings) || 'split',
+      'canvas-layout-direction':
+        this.getSettingRaw('canvas-layout-direction', suppliedSettings) || 'right',
       'date-format': dateFormat,
       'date-display-format': dateDisplayFormat,
       'date-time-display-format': dateDisplayFormat + ' ' + timeFormat,
@@ -866,103 +873,50 @@ export class StateManager {
   }
 
   /**
-   * When a linked task detail note is deleted from the vault, automatically restore
-   * matching task titles on this board back to plain text while preserving all metadata.
+   * When a linked task detail note or .canvas file is deleted from the vault, automatically restore
+   * matching task titles / project notes on this board back to clean text while preserving all metadata.
    */
   unlinkDeletedNote(deletedFile: TFile) {
     if (!this.state || this.file.path === deletedFile.path) return;
 
-    const deletedPath = deletedFile.path;
-    const deletedPathNoExt = deletedPath.replace(/\.md$/i, '');
-    const deletedBasename = deletedFile.basename;
-    const boardParent = this.file.parent?.path || '';
-    const deletedRelativeNoExt =
-      boardParent && deletedPath.startsWith(`${boardParent}/`)
-        ? deletedPath.slice(boardParent.length + 1).replace(/\.md$/i, '')
-        : deletedPathNoExt;
-
-    const matchesDeletedTarget = (rawTarget: string | undefined): boolean => {
-      if (!rawTarget) return false;
-      let decoded = rawTarget;
-      try {
-        decoded = decodeURIComponent(rawTarget);
-      } catch {
-        // Keep raw target if URI decoding fails
-      }
-      const clean = decoded.split('#')[0].trim().replace(/^\.\//, '').replace(/\.md$/i, '');
-      if (!clean) return false;
-      return (
-        clean === deletedPathNoExt || clean === deletedRelativeNoExt || clean === deletedBasename
+    const canvas = /\.canvas$/i.test(deletedFile.path);
+    const matches = (target: string) => matchesDeleted(this, target, deletedFile);
+    const trigger = (this.getSetting('date-trigger') as string) || defaultDateTrigger;
+    const levels = this.getPriorityLevels();
+    let changed = false;
+    const children = this.state.children.map((lane) => {
+      let dirty = false;
+      const items = lane.children.map((item) => {
+        const raw = item.data.titleRaw;
+        const next = canvas
+          ? detachCanvasLinkFromTask(raw, trigger, levels, matches)
+          : matches(extractStandaloneTaskLinkTarget(raw, trigger, levels))
+            ? unlinkTaskTitleInRawTitle(raw, trigger, levels)
+            : raw;
+        if (raw === next) return item;
+        changed = dirty = true;
+        return this.updateItemContent(item, next);
+      });
+      return dirty ? { ...lane, children: items } : lane;
+    });
+    const notes = (this.state.data.notes || []).map((note) => {
+      const raw = note.content;
+      const content = canvas
+        ? detachCanvasLinkFromNote(raw, matches)
+        : matches(extractStandaloneNoteLinkTarget(raw))
+          ? unlinkProjectNoteContent(raw)
+          : raw;
+      if (raw === content) return note;
+      changed = true;
+      return { ...note, content };
+    });
+    if (changed)
+      this.setState((board) =>
+        update(board, {
+          children: { $set: children },
+          data: { notes: { $set: notes } },
+        })
       );
-    };
-
-    const dateTrigger = (this.getSetting('date-trigger') as string) || defaultDateTrigger;
-    const priorityLevels = this.getPriorityLevels();
-    let hasChanges = false;
-
-    const nextLanes = this.state.children.map((lane) => {
-      let laneChanged = false;
-      const nextItems = lane.children.map((item) => {
-        const linkedMatch =
-          item.data.metadata.file?.path === deletedPath ||
-          matchesDeletedTarget(item.data.metadata.fileAccessor?.target);
-
-        if (!linkedMatch) return item;
-
-        const unlinkedRaw = unlinkTaskTitleInRawTitle(
-          item.data.titleRaw,
-          dateTrigger,
-          priorityLevels
-        );
-        if (unlinkedRaw === item.data.titleRaw) return item;
-
-        laneChanged = true;
-        hasChanges = true;
-        return this.updateItemContent(item, unlinkedRaw);
-      });
-
-      if (!laneChanged) return lane;
-      return update(lane, {
-        children: {
-          $set: nextItems,
-        },
-      });
-    });
-
-    const existingNotes = this.state.data.notes || [];
-    let notesChanged = false;
-    const nextNotes = existingNotes.map((note) => {
-      const target = extractStandaloneNoteLinkTarget(note.content);
-      if (!target || !matchesDeletedTarget(target)) return note;
-      const unlinked = unlinkProjectNoteContent(note.content);
-      if (unlinked === note.content) return note;
-      notesChanged = true;
-      hasChanges = true;
-      return { ...note, content: unlinked };
-    });
-
-    if (!hasChanges) return;
-
-    this.setState((board) => {
-      if (!board) return board;
-      if (notesChanged) {
-        return update(board, {
-          children: {
-            $set: nextLanes,
-          },
-          data: {
-            notes: {
-              $set: nextNotes,
-            },
-          },
-        });
-      }
-      return update(board, {
-        children: {
-          $set: nextLanes,
-        },
-      });
-    });
   }
 
   addProjectNote(content: string) {

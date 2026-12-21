@@ -1,10 +1,25 @@
 import classcat from 'classcat';
 import { Menu, Notice } from 'obsidian';
-import { memo, useMemo, useRef } from 'preact/compat';
-import { handleNoteKey } from 'src/helpers/noteKeys';
+import { memo, useMemo, useRef, useState } from 'preact/compat';
 import { StateManager } from 'src/StateManager';
-import { getSemanticStatusTone, isCompletedLane } from 'src/helpers/taskMetadata';
-import { createOrOpenProjectNoteDetail, getLinkedProjectNote } from 'src/helpers/taskNoteService';
+import { CanvasLayoutDirection } from 'src/helpers/noteCanvas';
+import { handleNoteKey } from 'src/helpers/noteKeys';
+import {
+  formatCardTitleForDisplay,
+  getSemanticStatusTone,
+  isCompletedLane,
+} from 'src/helpers/taskMetadata';
+import {
+  createOrOpenProjectNoteCanvas,
+  createOrOpenProjectNoteDetail,
+  getLinkedProjectCanvas,
+  getLinkedProjectNote,
+  missingLinks,
+  showAttachments,
+  getProjectIdeasCanvasFile,
+  openExistingVaultFile,
+  openOrSyncProjectIdeasCanvas,
+} from 'src/helpers/taskNoteService';
 import { bi } from 'src/lang/helpers';
 
 import { Icon } from '../Icon/Icon';
@@ -41,7 +56,18 @@ export const NotesView = memo(function NotesView({
   const [draft, setDraft] = useSessionState('notes.new', '');
   const [editing, setEditing] = useSessionState<ProjectNote | null>('notes.edit', null);
   const [editingText, setEditingText] = useSessionState('notes.text', '');
+  const [canvasRefreshTick, setCanvasRefreshTick] = useState(0);
   const draftRef = useRef<HTMLTextAreaElement>(null);
+
+  const savedCanvasDirection = stateManager.useSetting('canvas-layout-direction');
+  const canvasDirection: CanvasLayoutDirection = savedCanvasDirection === 'down' ? 'down' : 'right';
+  const projectCanvasFile = useMemo(
+    () => getProjectIdeasCanvasFile(stateManager),
+    [stateManager, boardData, canvasRefreshTick]
+  );
+  const setCanvasDirection = (dir: CanvasLayoutDirection) => {
+    stateManager.updateBoardSetting('canvas-layout-direction', dir);
+  };
   const cancel = () => {
     setEditing(null);
     setEditingText('');
@@ -62,7 +88,10 @@ export const NotesView = memo(function NotesView({
     }
   };
 
-  const keyHint = bi('Enter 保存 · Shift + Enter 换行', 'Enter to save · Shift + Enter for a new line');
+  const keyHint = bi(
+    'Enter 保存 · Shift + Enter 换行',
+    'Enter to save · Shift + Enter for a new line'
+  );
   const handleAddNote = () => {
     const trimmed = draft.trim();
     if (!trimmed) return;
@@ -87,10 +116,77 @@ export const NotesView = memo(function NotesView({
               <span>{bi('项目便签与想法', 'Project Notes & Ideas')}</span>
               <span className="kp-notes-composer-subtitle">
                 {bi(
-                  '记录踩坑备忘、架构思路与灵感，不计入任务进度；长内容或需贴图可一键创建独立详情文档',
-                  'Capture memos, pitfalls, and ideas outside task progress — create a detail .md note anytime for long specs or images'
+                  '记录踩坑备忘、架构思路与灵感，不计入任务进度；支持独立详情文档与原生白板导图',
+                  'Capture memos, pitfalls, and ideas outside task progress — supports detail .md notes and native .canvas boards'
                 )}
               </span>
+            </div>
+            <div className="kp-canvas-split-group">
+              <button
+                type="button"
+                className={classcat(['kp-canvas-entry-btn', { 'is-linked': !!projectCanvasFile }])}
+                aria-label={
+                  projectCanvasFile
+                    ? bi('打开项目白板（.canvas）', 'Open project canvas (.canvas)')
+                    : bi(
+                        '基于当前便签生成项目白板导图（.canvas）',
+                        'Create project ideas canvas (.canvas)'
+                      )
+                }
+                onClick={async () => {
+                  await openOrSyncProjectIdeasCanvas({
+                    stateManager,
+                    direction: canvasDirection,
+                  });
+                  setCanvasRefreshTick((v) => v + 1);
+                }}
+              >
+                <Icon name="lucide-workflow" />
+                <span>
+                  {projectCanvasFile
+                    ? bi('打开项目白板', 'Open project canvas')
+                    : bi('生成项目白板', 'Project canvas')}
+                </span>
+              </button>
+              <button
+                type="button"
+                className="kp-canvas-menu-btn clickable-icon"
+                aria-label={bi('白板排布与追加选项', 'Canvas layout and append options')}
+                onClick={(e) => {
+                  const menu = new Menu();
+                  if (projectCanvasFile) {
+                    menu.addItem((item) =>
+                      item
+                        .setTitle(bi('追加新便签', 'Append new notes'))
+                        .setIcon('lucide-refresh-cw')
+                        .onClick(async () => {
+                          await openOrSyncProjectIdeasCanvas({
+                            stateManager,
+                            direction: canvasDirection,
+                            syncMissing: true,
+                          });
+                          setCanvasRefreshTick((v) => v + 1);
+                        })
+                    );
+                    menu.addSeparator();
+                  }
+                  menu.addItem((item) =>
+                    item
+                      .setTitle(bi('排布方向：向右展开 →', 'Layout: Expand right →'))
+                      .setChecked(canvasDirection === 'right')
+                      .onClick(() => setCanvasDirection('right'))
+                  );
+                  menu.addItem((item) =>
+                    item
+                      .setTitle(bi('排布方向：向下树状 ↓', 'Layout: Tree down ↓'))
+                      .setChecked(canvasDirection === 'down')
+                      .onClick(() => setCanvasDirection('down'))
+                  );
+                  menu.showAtMouseEvent(e);
+                }}
+              >
+                <Icon name="lucide-chevron-down" />
+              </button>
             </div>
           </div>
 
@@ -162,10 +258,16 @@ export const NotesView = memo(function NotesView({
             {filteredNotes.map((note) => {
               const isEditingThis = editing?.id === note.id;
               const linkedFile = getLinkedProjectNote(stateManager, note.content);
+              const linkedCanvas = getLinkedProjectCanvas(stateManager, note.content);
+              const primaryLinkedFile = linkedFile || linkedCanvas;
+              const missing = missingLinks(stateManager, note, linkedFile, linkedCanvas);
+              const displayContent = formatCardTitleForDisplay(note.content, {
+                unwrapStandaloneMdLink: !!linkedFile || !!missing.length,
+              });
               return (
                 <article
                   key={note.id}
-                  className={classcat(['kp-note-card', { 'has-detail-note': !!linkedFile }])}
+                  className={classcat(['kp-note-card', { 'has-detail-note': !!primaryLinkedFile }])}
                 >
                   {isEditingThis ? (
                     <div className="kp-note-edit-box">
@@ -199,11 +301,24 @@ export const NotesView = memo(function NotesView({
                     </div>
                   ) : (
                     <>
-                      <div className="kp-note-card-content">
+                      <div
+                        className={classcat([
+                          'kp-note-card-content',
+                          { 'has-linked-detail': !!primaryLinkedFile },
+                        ])}
+                        onClick={(e) => {
+                          if (!primaryLinkedFile) return;
+                          const target = e.target as HTMLElement | null;
+                          if (target?.closest('a, button, input, .clickable-icon')) return;
+                          if (activeWindow.getSelection()?.toString()) return;
+                          e.stopPropagation();
+                          void openExistingVaultFile(stateManager, primaryLinkedFile);
+                        }}
+                      >
                         <MarkdownRenderer
                           entityId={`note-${note.id}`}
                           className="kp-note-markdown"
-                          markdownString={note.content}
+                          markdownString={displayContent}
                         />
                       </div>
                       <div className="kp-note-card-actions">
@@ -239,6 +354,21 @@ export const NotesView = memo(function NotesView({
                         )}
                         <div className="kp-note-icon-actions">
                           <button
+                            type="button"
+                            className={classcat([
+                              'kp-note-icon-btn clickable-icon',
+                              { 'kp-file-warning': !!missing.length },
+                            ])}
+                            aria-label={
+                              missing.length
+                                ? bi('修复失效链接', 'Repair links') + ' · ' + missing.join(', ')
+                                : bi('管理关联文件', 'Manage linked files')
+                            }
+                            onClick={(e) => showAttachments({ stateManager, note }, e)}
+                          >
+                            <Icon name={missing.length ? 'lucide-alert-triangle' : 'lucide-link'} />
+                          </button>
+                          <button
                             className="kp-note-icon-btn clickable-icon"
                             aria-pressed={!!note.pinned}
                             aria-label={note.pinned ? bi('取消置顶', 'Unpin') : bi('置顶', 'Pin')}
@@ -268,6 +398,26 @@ export const NotesView = memo(function NotesView({
                             }}
                           >
                             <Icon name={linkedFile ? 'lucide-file-text' : 'lucide-file-plus'} />
+                          </button>
+                          <button
+                            type="button"
+                            className={classcat([
+                              'kp-note-icon-btn clickable-icon',
+                              { 'is-linked': !!linkedCanvas },
+                            ])}
+                            aria-label={
+                              linkedCanvas
+                                ? bi('打开白板导图（.canvas）', 'Open canvas (.canvas)')
+                                : bi('创建白板导图（.canvas）', 'Create canvas (.canvas)')
+                            }
+                            onClick={() => {
+                              void createOrOpenProjectNoteCanvas({
+                                stateManager,
+                                note,
+                              });
+                            }}
+                          >
+                            <Icon name="lucide-workflow" />
                           </button>
                           <button
                             type="button"

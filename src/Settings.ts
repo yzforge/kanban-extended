@@ -30,6 +30,7 @@ import {
   TagSortSettingTemplate,
 } from './components/types';
 import { getParentWindow } from './dnd/util/getWindow';
+import { CanvasLayoutDirection } from './helpers/noteCanvas';
 import {
   PriorityConfigItem,
   getDefaultPresetTags,
@@ -67,9 +68,9 @@ export interface KanbanSettings {
   'timeline-scale'?: TimelineScale;
   'priority-levels'?: PriorityConfigItem[];
   'preset-tags'?: string[];
-  'task-note-subfolder'?: string;
-  'note-detail-subfolder'?: string;
+  'board-docs-subfolder'?: string;
   'task-note-open-mode'?: TaskNoteOpenMode;
+  'canvas-layout-direction'?: CanvasLayoutDirection;
   'append-archive-date'?: boolean;
   'archive-date-format'?: string;
   'archive-date-separator'?: string;
@@ -93,7 +94,6 @@ export interface KanbanSettings {
   'move-task-metadata'?: boolean;
   'new-card-insertion-method'?: 'prepend' | 'prepend-compact' | 'append';
   'new-line-trigger'?: 'enter' | 'shift-enter';
-  'new-note-folder'?: string;
   'new-note-template'?: string;
   'show-add-list'?: boolean;
   'show-archive-all'?: boolean;
@@ -126,9 +126,9 @@ export const settingKeyLookup: Set<keyof KanbanSettings> = new Set([
   'timeline-scale',
   'priority-levels',
   'preset-tags',
-  'task-note-subfolder',
-  'note-detail-subfolder',
+  'board-docs-subfolder',
   'task-note-open-mode',
+  'canvas-layout-direction',
   'append-archive-date',
   'archive-date-format',
   'archive-date-separator',
@@ -152,7 +152,6 @@ export const settingKeyLookup: Set<keyof KanbanSettings> = new Set([
   'move-task-metadata',
   'new-card-insertion-method',
   'new-line-trigger',
-  'new-note-folder',
   'new-note-template',
   'show-add-list',
   'show-archive-all',
@@ -221,7 +220,7 @@ export class SettingsManager {
   constructUI(contentEl: HTMLElement, heading: string, local: boolean) {
     this.win = contentEl.win;
 
-    const { templateFiles, vaultFolders, templateWarning } = getListOptions(this.app);
+    const { templateFiles, templateWarning } = getListOptions(this.app);
 
     contentEl.createEl('h3', { text: heading });
 
@@ -436,11 +435,11 @@ export class SettingsManager {
       });
 
     new Setting(contentEl)
-      .setName(bi('任务详情文档子文件夹', 'Task detail note subfolder'))
+      .setName(bi('关联文档与导图子文件夹', 'Companion docs & canvas subfolder'))
       .setDesc(
         bi(
-          '为任务按需创建独立 .md 文档时，在当前看板文件同级目录下自动新建并归档的子文件夹名（默认为 tasks，支持 {board} 表示当前看板同名目录；留空则使用下方全局笔记目录）。',
-          'Subfolder created next to the board file for on-demand task detail notes (default: tasks; supports {board}; leave blank to use global Note folder below).'
+          '为任务或便签创建独立 .md 详情文档与 .canvas 白板导图时，统一归档在当前看板文件同级目录下的子文件夹名（默认为 docs，支持 {board} 表示当前看板同名目录；留空使用 docs）。',
+          'Unified subfolder next to the board file for task/note detail .md files and .canvas whiteboards (default: docs; supports {board}; blank uses docs).'
         )
       )
       .then((setting) => {
@@ -449,19 +448,19 @@ export class SettingsManager {
         setting
           .addText((text) => {
             inputEl = text.inputEl;
-            const [value, globalValue] = this.getSetting('task-note-subfolder', local);
+            const [value, globalValue] = this.getSetting('board-docs-subfolder', local);
             const resolved =
               typeof value === 'string'
                 ? value
                 : typeof globalValue === 'string'
                   ? globalValue
-                  : 'tasks';
+                  : 'docs';
 
-            text.setPlaceholder('tasks');
+            text.setPlaceholder('docs');
             text.setValue(resolved);
             text.onChange((raw) => {
               this.applySettingsUpdate({
-                'task-note-subfolder': { $set: raw.trim() },
+                'board-docs-subfolder': { $set: raw.trim() },
               });
             });
           })
@@ -469,62 +468,20 @@ export class SettingsManager {
             b.setIcon('lucide-rotate-ccw')
               .setTooltip(t('Reset to default'))
               .onClick(() => {
-                const [, globalValue] = this.getSetting('task-note-subfolder', local);
-                const fallback = typeof globalValue === 'string' ? globalValue : 'tasks';
+                const [, globalValue] = this.getSetting('board-docs-subfolder', local);
+                const fallback = typeof globalValue === 'string' ? globalValue : 'docs';
                 if (inputEl) inputEl.value = fallback;
-                this.applySettingsUpdate({ $unset: ['task-note-subfolder'] });
+                this.applySettingsUpdate({ $unset: ['board-docs-subfolder'] });
               });
           });
       });
 
     new Setting(contentEl)
-      .setName(bi('项目便签详情文档子文件夹', 'Project note detail subfolder'))
+      .setName(bi('详情文档与导图打开方式', 'Detail note & canvas open mode'))
       .setDesc(
         bi(
-          '为项目便签按需创建独立 .md 文档（便于写长文、贴图）时，在当前看板文件同级目录下自动新建的子文件夹名（默认为 notes，支持 {board} 表示当前看板同名目录）。',
-          'Subfolder created next to the board file for project note detail pages (default: notes; supports {board}).'
-        )
-      )
-      .then((setting) => {
-        let inputEl: HTMLInputElement;
-
-        setting
-          .addText((text) => {
-            inputEl = text.inputEl;
-            const [value, globalValue] = this.getSetting('note-detail-subfolder', local);
-            const resolved =
-              typeof value === 'string'
-                ? value
-                : typeof globalValue === 'string'
-                  ? globalValue
-                  : 'notes';
-
-            text.setPlaceholder('notes');
-            text.setValue(resolved);
-            text.onChange((raw) => {
-              this.applySettingsUpdate({
-                'note-detail-subfolder': { $set: raw.trim() },
-              });
-            });
-          })
-          .addExtraButton((b) => {
-            b.setIcon('lucide-rotate-ccw')
-              .setTooltip(t('Reset to default'))
-              .onClick(() => {
-                const [, globalValue] = this.getSetting('note-detail-subfolder', local);
-                const fallback = typeof globalValue === 'string' ? globalValue : 'notes';
-                if (inputEl) inputEl.value = fallback;
-                this.applySettingsUpdate({ $unset: ['note-detail-subfolder'] });
-              });
-          });
-      });
-
-    new Setting(contentEl)
-      .setName(bi('任务详情文档打开方式', 'Task detail note open mode'))
-      .setDesc(
-        bi(
-          '点击「创建详情文档」或「打开详情文档」时的默认打开位置。',
-          'Where to open task detail notes when creating or opening them.'
+          '点击任务/便签的详情文档或白板导图时的默认打开位置。',
+          'Where to open task/note detail pages and canvases when creating or opening them.'
         )
       )
       .then((setting) => {
@@ -809,23 +766,6 @@ export class SettingsManager {
           warningText: templateWarning,
           local,
           placeHolderStr: t('No template'),
-          manager: this,
-        })
-      );
-
-    new Setting(contentEl)
-      .setName(t('Note folder'))
-      .setDesc(
-        t(
-          'Notes created from Kanban cards will be placed in this folder. If blank, they will be placed in the default location for this vault.'
-        )
-      )
-      .then(
-        createSearchSelect({
-          choices: vaultFolders,
-          key: 'new-note-folder',
-          local,
-          placeHolderStr: t('Default folder'),
           manager: this,
         })
       );

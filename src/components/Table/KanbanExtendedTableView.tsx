@@ -1,6 +1,14 @@
 import { useSessionState } from '../session';
 import classcat from 'classcat';
-import { memo, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from 'preact/compat';
+import {
+  memo,
+  useCallback,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'preact/compat';
 import { StateManager } from 'src/StateManager';
 import {
   SortDirection,
@@ -11,18 +19,28 @@ import {
 } from 'src/helpers/tableAndTimeline';
 import {
   PriorityLevel,
-  isCompletedLane, readTaskFields,
+  formatCardTitleForDisplay,
   getDateUrgency,
   getDefaultPresetTags,
   getPriorityToneClass,
   getSemanticStatusTone,
   getSemanticTagTone,
+  isCompletedLane,
   mergeBoardAndPresetTags,
   normalizeOrdinaryTag,
+  readTaskFields,
   stripStructuredMetadataFromFirstLine,
   updateTaskRawTitle,
 } from 'src/helpers/taskMetadata';
-import { createOrOpenTaskDetailNote, getLinkedTaskNote } from 'src/helpers/taskNoteService';
+import {
+  createOrOpenTaskCanvas,
+  createOrOpenTaskDetailNote,
+  getLinkedProjectCanvas,
+  getLinkedTaskNote,
+  missingLinks,
+  showAttachments,
+  openExistingVaultFile,
+} from 'src/helpers/taskNoteService';
 import { bi, getLocaleCode } from 'src/lang/helpers';
 import { defaultDateTrigger } from 'src/settingHelpers';
 
@@ -59,8 +77,11 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
   // Quick-add row state
   const [newTitle, setNewTitle] = useSessionState('table.newTitle', '');
   const [newLaneId, setNewLaneId] = useSessionState('table.newLaneId', boardData.children[0]?.id);
-  const newLaneIdx = boardData.children.findIndex(lane => lane.id === newLaneId);
-  const [newPriority, setNewPriority] = useSessionState<PriorityLevel | ''>('table.newPriority', '');
+  const newLaneIdx = boardData.children.findIndex((lane) => lane.id === newLaneId);
+  const [newPriority, setNewPriority] = useSessionState<PriorityLevel | ''>(
+    'table.newPriority',
+    ''
+  );
   const [newStartDate, setNewStartDate] = useSessionState('table.newStartDate', '');
   const [newDueDate, setNewDueDate] = useSessionState('table.newDueDate', '');
   const [tableWarning, setTableWarning] = useState('');
@@ -113,7 +134,10 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
           laneIndex,
           laneItemIndex,
           laneTitle: lane.data.title,
-          shouldMarkItemsComplete: isCompletedLane(lane.data.title, lane.data.shouldMarkItemsComplete),
+          shouldMarkItemsComplete: isCompletedLane(
+            lane.data.title,
+            lane.data.shouldMarkItemsComplete
+          ),
           title: stripStructuredMetadataFromFirstLine(
             item.data.titleRaw,
             dateTrigger,
@@ -140,7 +164,8 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
     if (!moved) return;
     const row = movedRow.current;
     if (row) {
-      if (moved.focus) row.querySelector<HTMLElement>('.kp-status-select')?.focus({ preventScroll: true });
+      if (moved.focus)
+        row.querySelector<HTMLElement>('.kp-status-select')?.focus({ preventScroll: true });
       row.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
     const timer = window.setTimeout(() => setMoved(null), row ? 2200 : 3500);
@@ -154,7 +179,9 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
       if (!trimmed || lanes.length === 0) return;
 
       if (newLaneIdx < 0) {
-        setTableWarning(bi('原状态列已变更，请重新选择', 'The original list has changed. Select a list.'));
+        setTableWarning(
+          bi('原状态列已变更，请重新选择', 'The original list has changed. Select a list.')
+        );
         return;
       }
       const start = newStartDate.trim() || null;
@@ -175,7 +202,10 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
         priorityLevels
       );
 
-      const completed = isCompletedLane(lanes[newLaneIdx].data.title, lanes[newLaneIdx].data.shouldMarkItemsComplete);
+      const completed = isCompletedLane(
+        lanes[newLaneIdx].data.title,
+        lanes[newLaneIdx].data.shouldMarkItemsComplete
+      );
       if (!onCreateTask(newLaneIdx, raw, completed)) return;
       setNewTitle('');
       setNewPriority('');
@@ -206,7 +236,11 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
         nextDue = normalizedStart;
         setTableWarning(bi('截止日已同步调整至开始日', 'Due date moved to start date.'));
       } else {
-        setTableWarning(normalizedStart && !nextDue ? bi('单个日期按截止日保存','A single date is saved as due.') : '');
+        setTableWarning(
+          normalizedStart && !nextDue
+            ? bi('单个日期按截止日保存', 'A single date is saved as due.')
+            : ''
+        );
       }
 
       stateManager.updateItemMetadata([row.laneIndex, row.laneItemIndex], {
@@ -261,7 +295,8 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
             const before = readTaskFields(newTitle, dateTrigger, priorityLevels);
             const after = readTaskFields(next, dateTrigger, priorityLevels);
             if (before.priority !== after.priority) setNewPriority(after.priority || '');
-            if (before.startDateStr !== after.startDateStr) setNewStartDate(after.startDateStr || '');
+            if (before.startDateStr !== after.startDateStr)
+              setNewStartDate(after.startDateStr || '');
             if (before.dueDateStr !== after.dueDateStr) setNewDueDate(after.dueDateStr || '');
             setNewTitle(next);
             if (tableWarning) setTableWarning('');
@@ -276,7 +311,11 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
             setTableWarning('');
           }}
         >
-          {newLaneIdx < 0 && <option disabled value="">{bi('请选择状态列', 'Select status')}</option>}
+          {newLaneIdx < 0 && (
+            <option disabled value="">
+              {bi('请选择状态列', 'Select status')}
+            </option>
+          )}
           {lanes.map((lane) => (
             <option key={lane.id} value={lane.id}>
               {lane.data.title}
@@ -287,7 +326,9 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
           className="kp-table-quick-select dropdown"
           value={newPriority}
           aria-label={bi('选择优先级', 'Select priority')}
-          onChange={(e) => setNewPriority((e.target as HTMLSelectElement).value as PriorityLevel | '')}
+          onChange={(e) =>
+            setNewPriority((e.target as HTMLSelectElement).value as PriorityLevel | '')
+          }
         >
           <option value="">{bi('未分级', 'Ungraded')}</option>
           {priorityLevels.map((p) => (
@@ -327,12 +368,19 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
           <span>{bi('新建', 'Add')}</span>
         </button>
       </form>
-      {newStartDate && !newDueDate && !tableWarning && <div className="kp-form-hint">{bi('单个日期按截止日保存','A single date is saved as due.')}</div>}
+      {newStartDate && !newDueDate && !tableWarning && (
+        <div className="kp-form-hint">
+          {bi('单个日期按截止日保存', 'A single date is saved as due.')}
+        </div>
+      )}
       {tableWarning && <div className="kp-table-inline-warning">{tableWarning}</div>}
 
       {moved && !visible && (
         <div className="kp-table-filter-notice" role="status">
-          {bi('任务已更新，已移出当前筛选结果', 'Task updated. It no longer matches the current filters.')}
+          {bi(
+            '任务已更新，已移出当前筛选结果',
+            'Task updated. It no longer matches the current filters.'
+          )}
         </div>
       )}
       <div className="kp-table-scroll">
@@ -340,17 +388,11 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
           <thead>
             <tr>
               <th className="kp-col-check">{bi('勾选', 'Done')}</th>
-              <th
-                className="kp-col-title is-sortable"
-                onClick={() => handleHeaderSort('title')}
-              >
+              <th className="kp-col-title is-sortable" onClick={() => handleHeaderSort('title')}>
                 <span>{bi('任务名称', 'Task')}</span>
                 {renderSortIcon('title')}
               </th>
-              <th
-                className="kp-col-status is-sortable"
-                onClick={() => handleHeaderSort('status')}
-              >
+              <th className="kp-col-status is-sortable" onClick={() => handleHeaderSort('status')}>
                 <span>{bi('状态', 'Status')}</span>
                 {renderSortIcon('status')}
               </th>
@@ -361,17 +403,11 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
                 <span>{bi('优先级', 'Priority')}</span>
                 {renderSortIcon('priority')}
               </th>
-              <th
-                className="kp-col-date is-sortable"
-                onClick={() => handleHeaderSort('startDate')}
-              >
+              <th className="kp-col-date is-sortable" onClick={() => handleHeaderSort('startDate')}>
                 <span>{bi('开始日期', 'Start')}</span>
                 {renderSortIcon('startDate')}
               </th>
-              <th
-                className="kp-col-date is-sortable"
-                onClick={() => handleHeaderSort('dueDate')}
-              >
+              <th className="kp-col-date is-sortable" onClick={() => handleHeaderSort('dueDate')}>
                 <span>{bi('截止日期', 'Due')}</span>
                 {renderSortIcon('dueDate')}
               </th>
@@ -384,7 +420,10 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
                 <td colSpan={7} className="kp-table-empty">
                   {search?.isFiltering
                     ? bi('当前筛选条件下暂无匹配任务', 'No tasks match current filters')
-                    : bi('暂无任务，可在上方快速新建', 'No tasks yet. Use the bar above to add one.')}
+                    : bi(
+                        '暂无任务，可在上方快速新建',
+                        'No tasks yet. Use the bar above to add one.'
+                      )}
                 </td>
               </tr>
             ) : (
@@ -393,15 +432,26 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
                 const urgency = getDateUrgency(row.dueDateStr, row.item.data.checked);
                 const priorityClass = getPriorityToneClass(row.priority, priorityLevels);
                 const statusToneClass = `kp-status-tone-${getSemanticStatusTone(row.laneTitle)}`;
-                const hasLinkedNote = !!getLinkedTaskNote(stateManager, row.item);
+                const linkedNote = getLinkedTaskNote(stateManager, row.item);
+                const linkedCanvas = getLinkedProjectCanvas(stateManager, row.item.data.titleRaw);
+                const primaryLinkedFile = linkedNote || linkedCanvas;
+                const missing = missingLinks(stateManager, row.item, linkedNote, linkedCanvas);
+                const hasLinkedNote = !!linkedNote;
+                const displayTitle = formatCardTitleForDisplay(row.item.data.title, {
+                  unwrapStandaloneMdLink: hasLinkedNote || !!missing.length,
+                });
 
                 return (
                   <tr
                     key={row.item.id}
                     ref={moved?.id === row.item.id ? movedRow : undefined}
-                    className={classcat(['kp-table-row', {
-                      'is-completed': row.item.data.checked, 'kp-row-moved': moved?.id === row.item.id,
-                    }])}
+                    className={classcat([
+                      'kp-table-row',
+                      {
+                        'is-completed': row.item.data.checked,
+                        'kp-row-moved': moved?.id === row.item.id,
+                      },
+                    ])}
                   >
                     <td className="kp-col-check">
                       <ItemCheckbox
@@ -425,13 +475,50 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
                         })
                       }
                     >
-                      <div className="kp-table-title-cell">
-                        <MarkdownRenderer
-                          entityId={row.item.id}
-                          className={c('item-markdown')}
-                          markdownString={row.item.data.title}
-                          searchQuery={search?.query || undefined}
-                        />
+                      <div
+                        className={classcat([
+                          'kp-table-title-cell',
+                          { 'has-linked-detail': !!primaryLinkedFile },
+                        ])}
+                      >
+                        <div
+                          className={classcat([
+                            'kp-table-title-main',
+                            { 'has-linked-detail': !!primaryLinkedFile },
+                          ])}
+                          onClick={(e) => {
+                            if (!primaryLinkedFile) return;
+                            const target = e.target as HTMLElement | null;
+                            if (target?.closest('a, button, input, .clickable-icon')) return;
+                            if (activeWindow.getSelection()?.toString()) return;
+                            e.stopPropagation();
+                            void openExistingVaultFile(stateManager, primaryLinkedFile);
+                          }}
+                        >
+                          <MarkdownRenderer
+                            entityId={row.item.id}
+                            className={c('item-markdown')}
+                            markdownString={displayTitle}
+                            searchQuery={search?.query || undefined}
+                          />
+                        </div>
+                        {missing.length > 0 && (
+                          <button
+                            type="button"
+                            className="kp-file-warning"
+                            data-ignore-drag={true}
+                            title={missing.join(', ')}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              showAttachments(
+                                { stateManager, boardModifiers, item: row.item, path },
+                                e
+                              );
+                            }}
+                          >
+                            {bi('修复失效链接', 'Repair link')}
+                          </button>
+                        )}
                         <div className="kp-table-title-actions">
                           <button
                             type="button"
@@ -456,7 +543,34 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
                               });
                             }}
                           >
-                            <Icon name={hasLinkedNote ? 'lucide-file-text' : 'lucide-file-plus-2'} />
+                            <Icon
+                              name={hasLinkedNote ? 'lucide-file-text' : 'lucide-file-plus-2'}
+                            />
+                          </button>
+                          <button
+                            type="button"
+                            className={classcat([
+                              'kp-table-edit-btn',
+                              'clickable-icon',
+                              { 'is-always-visible': !!linkedCanvas },
+                            ])}
+                            aria-label={
+                              linkedCanvas
+                                ? bi('打开白板导图', 'Open canvas')
+                                : bi('创建白板导图 (.canvas)', 'Create canvas (.canvas)')
+                            }
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void createOrOpenTaskCanvas({
+                                stateManager,
+                                boardModifiers,
+                                item: row.item,
+                                path,
+                                laneTitle: row.laneTitle,
+                              });
+                            }}
+                          >
+                            <Icon name="lucide-workflow" />
                           </button>
                           {openTaskModal && (
                             <button
@@ -482,14 +596,21 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
 
                     <td className="kp-col-status">
                       <select
-                        className={classcat(['kp-cell-select', 'kp-status-select', statusToneClass])}
+                        className={classcat([
+                          'kp-cell-select',
+                          'kp-status-select',
+                          statusToneClass,
+                        ])}
                         value={row.laneIndex}
                         aria-label={bi('修改状态列', 'Change status')}
                         onChange={(e) => {
                           const nextLaneIndex = Number((e.target as HTMLSelectElement).value);
                           if (nextLaneIndex !== row.laneIndex) {
-                            const focus = e.currentTarget.ownerDocument.activeElement === e.currentTarget;
-                            if (stateManager.updateItemMetadata(path, { laneIndex: nextLaneIndex })) {
+                            const focus =
+                              e.currentTarget.ownerDocument.activeElement === e.currentTarget;
+                            if (
+                              stateManager.updateItemMetadata(path, { laneIndex: nextLaneIndex })
+                            ) {
                               if (sortField === 'none') setEditOrder(rows.map((r) => r.item.id));
                               setMoved({ id: row.item.id, focus });
                             }
@@ -506,7 +627,11 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
 
                     <td className="kp-col-priority">
                       <select
-                        className={classcat(['kp-cell-select', 'kp-priority-select', priorityClass])}
+                        className={classcat([
+                          'kp-cell-select',
+                          'kp-priority-select',
+                          priorityClass,
+                        ])}
                         value={row.priority ?? ''}
                         aria-label={bi('修改优先级', 'Change priority')}
                         onChange={(e) => {

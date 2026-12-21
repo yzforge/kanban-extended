@@ -1,5 +1,8 @@
-import { Keymap, Menu } from 'obsidian';
+import { Keymap, Menu, Notice } from 'obsidian';
 import { KanbanView } from 'src/KanbanView';
+import { bi } from 'src/lang/helpers';
+
+import { ensureDocs } from './boardFiles';
 
 const noBreakSpace = /\u00A0/g;
 
@@ -57,7 +60,40 @@ export function bindMarkdownEvents(view: KanbanView) {
     if (!link) return;
 
     evt.preventDefault();
-    app.workspace.openLinkText(link.href, view.file.path, Keymap.isModEvent(evt));
+
+    const parsed = getNormalizedPath(link.href);
+    const linkPathOnly = parsed.root.trim();
+    const existing = linkPathOnly
+      ? app.metadataCache.getFirstLinkpathDest(linkPathOnly, view.file.path)
+      : null;
+    if (existing) {
+      app.workspace.openLinkText(link.href, view.file.path, Keymap.isModEvent(evt));
+      return;
+    }
+
+    const modEvent = Keymap.isModEvent(evt);
+    void (async () => {
+      // For an unresolved link without an explicit folder path, route creation into this board's docs/ subfolder
+      // instead of letting Obsidian create a stray file in the vault root.
+      let targetLink = link.href;
+      if (linkPathOnly && !linkPathOnly.includes('/')) {
+        const stateManager = view.plugin.getStateManager(view.file);
+        if (
+          !stateManager ||
+          linkPathOnly === '.' ||
+          linkPathOnly === '..' ||
+          linkPathOnly.includes('\\')
+        )
+          return;
+        const folderPath = await ensureDocs(stateManager);
+        targetLink = folderPath + '/' + linkPathOnly + parsed.subpath;
+      }
+
+      await app.workspace.openLinkText(targetLink, view.file.path, modEvent);
+    })().catch(
+      () =>
+        new Notice(bi('打开链接失败，请检查关联目录', 'Cannot open link. Check the board folder.'))
+    );
   };
 
   contentEl.on('click', 'a.internal-link', onLinkClick);

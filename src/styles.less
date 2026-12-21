@@ -1704,35 +1704,12 @@ body:not(.native-scrollbars) .kanban-plugin__scroll-container::-webkit-scrollbar
     padding: 10px 10px 8px;
     gap: 6px;
     align-items: flex-start;
+
   }
 
   .kanban-plugin__item-title {
     flex: 1 1 auto;
     min-width: 0;
-  }
-
-  .kanban-plugin__item-postfix-button-wrapper {
-    position: absolute;
-    top: 6px;
-    right: 6px;
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    padding: 1px 2px;
-    border-radius: 6px;
-    background-color: var(--background-primary);
-    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 120ms ease;
-    z-index: 2;
-  }
-
-  .kanban-plugin__item:hover .kanban-plugin__item-postfix-button-wrapper,
-  .kanban-plugin__item:focus-within .kanban-plugin__item-postfix-button-wrapper,
-  .kanban-plugin__item-postfix-button-wrapper:has(.is-enabled) {
-    opacity: 1;
-    pointer-events: auto;
   }
 
   .kanban-plugin__item-metadata {
@@ -2818,10 +2795,6 @@ button.kp-sl-cell-add-btn {
     border-color: var(--background-modifier-border-hover, var(--interactive-accent));
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.07);
 
-    .kp-swimlane-card-actions {
-      opacity: 1;
-      pointer-events: auto;
-    }
   }
 
   &:active {
@@ -2872,6 +2845,7 @@ button.kp-sl-cell-add-btn {
     flex: 0 0 auto;
     margin-top: 1px;
   }
+
 }
 
 .kp-swimlane-card-body {
@@ -2892,26 +2866,17 @@ button.kp-sl-cell-add-btn {
   }
 }
 
-.kp-swimlane-card-actions {
-  position: absolute;
-  top: -2px;
-  right: -2px;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 1px 2px;
-  border-radius: 6px;
-  background-color: var(--background-secondary);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 120ms ease;
-}
-
 .kp-card-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   padding: 3px;
+  border: none;
+  background: transparent;
+  box-shadow: none;
   color: var(--text-muted);
   font-size: 12px;
+  cursor: pointer;
 
   &:hover {
     color: var(--text-normal);
@@ -4309,6 +4274,15 @@ button.kp-table-edit-btn.is-always-visible {
 .kp-modal-footer-split {
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.kp-modal-footer-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .kp-modal-footer-right {
@@ -4547,6 +4521,62 @@ button.kp-view-tab.is-active .kp-view-tab-badge {
   color: var(--text-muted);
 }
 
+.kp-canvas-split-group {
+  display: inline-flex;
+  align-items: stretch;
+  border-radius: 7px;
+  border: 1px solid var(--background-modifier-border);
+  background-color: var(--background-primary);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+button.kp-canvas-entry-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-normal);
+  font-size: 12px;
+  font-weight: 500;
+  box-shadow: none;
+  cursor: pointer;
+  white-space: nowrap;
+
+  &:hover {
+    background-color: var(--background-modifier-hover);
+    color: var(--interactive-accent);
+  }
+
+  &.is-linked {
+    color: var(--interactive-accent);
+  }
+}
+
+button.kp-canvas-menu-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 6px;
+  border: none;
+  border-left: 1px solid var(--background-modifier-border);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-muted);
+  box-shadow: none;
+  cursor: pointer;
+
+  &:hover {
+    background-color: var(--background-modifier-hover);
+    color: var(--text-normal);
+  }
+}
+
 .kp-notes-target-inline {
   display: inline-flex;
   align-items: center;
@@ -4644,6 +4674,15 @@ button.kp-notes-add-btn {
   color: var(--text-normal);
   overflow-wrap: anywhere;
 
+  &.has-linked-detail {
+    cursor: pointer;
+    transition: color 120ms ease;
+
+    &:hover {
+      color: var(--interactive-accent);
+    }
+  }
+
   p {
     margin: 0 0 6px;
     &:last-child {
@@ -4660,6 +4699,7 @@ button.kp-notes-add-btn {
 
 .kp-note-card-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -4694,25 +4734,89 @@ button.kp-note-convert-btn {
   gap: 4px;
 }
 
-button.kp-note-icon-btn {
+button.kp-note-icon-btn,
+button.kp-note-icon-btn.clickable-icon {
   padding: 4px;
   height: auto;
   border: none;
+  border-radius: 5px;
   box-shadow: none;
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
+  transition: color 120ms ease, background-color 120ms ease;
 
   &:hover {
     color: var(--text-normal);
+    background-color: var(--background-modifier-hover);
   }
 
   &.is-linked {
     color: var(--interactive-accent);
+    background-color: rgba(var(--interactive-accent-rgb, 100, 100, 255), 0.12);
+
+    &:hover {
+      color: var(--interactive-accent);
+      background-color: rgba(var(--interactive-accent-rgb, 100, 100, 255), 0.2);
+    }
   }
 
   &.is-danger:hover {
     color: var(--color-red, #e93147);
+    background-color: rgba(var(--color-red-rgb, 233, 49, 71), 0.1);
+  }
+}
+
+/* ============================================================================
+ * Minimalist Notion-Style Detail/Canvas Link Presentation
+ * ========================================================================== */
+
+.kp-item-title-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  min-width: 0;
+
+  > .kanban-plugin__item-markdown {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  &.has-linked-detail {
+    cursor: pointer;
+
+    > .kanban-plugin__item-markdown {
+      transition: color 120ms ease;
+    }
+
+    &:hover > .kanban-plugin__item-markdown {
+      color: var(--interactive-accent);
+    }
+  }
+}
+
+.kp-table-title-main {
+  flex: 1 1 auto;
+  min-width: 0;
+
+  &.has-linked-detail {
+    cursor: pointer;
+    transition: color 120ms ease;
+
+    &:hover {
+      color: var(--interactive-accent);
+    }
+  }
+}
+
+.kp-root .markdown-preview-view a.internal-link {
+  color: var(--text-accent, var(--interactive-accent));
+  text-decoration: none;
+  border-bottom: 1px solid rgba(var(--interactive-accent-rgb, 100, 100, 255), 0.32);
+  transition: border-color 120ms ease, color 120ms ease;
+
+  &:hover {
+    border-bottom-color: var(--interactive-accent);
   }
 }
 
@@ -4982,8 +5086,10 @@ button.kp-priority-delete-btn {
     outline: 2px solid var(--interactive-accent);
     outline-offset: 1px;
   }
-  .kp-table-row:focus-within .kp-table-edit-btn,
-  .kp-swimlane-card:focus-within .kp-swimlane-card-actions { opacity: 1; pointer-events: auto; }
+  .kp-table-row:focus-within .kp-table-edit-btn {
+    opacity: 1;
+    pointer-events: auto;
+  }
   .kp-table-row { scroll-margin-block: 44px 8px; }
   .kp-table-row.kp-row-moved td:first-child {
     box-shadow: inset 3px 0 var(--interactive-accent);
@@ -5052,7 +5158,7 @@ button.kp-priority-delete-btn {
     max-width: 100%;
     min-height: 30px;
   }
-  .kanban-plugin__item button.kanban-plugin__item-postfix-button,
+  .kanban-plugin__item button.kanban-plugin__item-postfix-button:not(.is-linked-indicator),
   button.kp-table-edit-btn, .kp-note-icon-actions button {
     color: var(--text-normal);
   }
@@ -5078,13 +5184,65 @@ button.kp-priority-delete-btn {
     background: var(--background-modifier-hover);
   }
   @media (hover: none) {
-    .kanban-plugin__item-postfix-button-wrapper {
-      position: static;
-      flex-wrap: wrap;
+    .kp-table-edit-btn {
       opacity: 1;
       pointer-events: auto;
-      box-shadow: none;
     }
-    .kp-table-edit-btn, .kp-swimlane-card-actions { opacity: 1; pointer-events: auto; }
   }
+}
+
+// Keep actions in the flex layout so they never cover the title. On narrow
+// cards a two-column group leaves space for text even with all four actions.
+.kanban-plugin__item-title-wrapper, .kp-swimlane-card-top {
+  container-type: inline-size;
+}
+
+.kanban-plugin__item .kanban-plugin__item-postfix-button-wrapper,
+.kp-swimlane-card .kp-swimlane-card-actions {
+  position: static;
+  display: flex;
+  flex: 0 0 auto;
+  gap: 2px;
+  border-radius: 6px;
+  align-items: center;
+  button.clickable-icon {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    min-width: 28px;
+    min-height: 28px;
+    margin: 0;
+    &.is-linked-indicator { color: var(--interactive-accent); }
+  }
+  @container (max-width: 295px) {
+    display: grid;
+    grid-template-columns: repeat(2, 28px);
+  }
+}
+
+@media (hover: hover) {
+  .kanban-plugin__item:not(:hover,:focus-within) .kanban-plugin__item-postfix-button-wrapper:not(:has(.is-enabled)),
+  .kp-swimlane-card:not(:hover,:focus-within) .kp-swimlane-card-actions {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    opacity: 0;
+    pointer-events: none;
+    &.has-linked-indicators {
+      display: flex;
+      flex-direction: column;
+      position: static;
+      opacity: 1;
+      pointer-events: auto;
+      button:not(.is-linked-indicator) { display: none; }
+      button.is-linked-indicator { color: var(--text-muted); }
+    }
+  }
+}
+button.kp-file-warning, button.kp-note-icon-btn.kp-file-warning {
+  color: var(--text-warning, var(--color-orange));
+  font-size: var(--font-ui-smaller);
+  white-space: normal;
+  height: auto;
+  padding: 4px 6px;
 }

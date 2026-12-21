@@ -12,7 +12,12 @@ import {
 import { Droppable, useNestedEntityPath } from 'src/dnd/components/Droppable';
 import { DndManagerContext } from 'src/dnd/components/context';
 import { useDragHandle } from 'src/dnd/managers/DragManager';
-import { createOrOpenTaskDetailNote, getLinkedTaskNote } from 'src/helpers/taskNoteService';
+import {
+  createOrOpenTaskCanvas,
+  createOrOpenTaskDetailNote,
+  getLinkedProjectCanvas,
+  getLinkedTaskNote,
+} from 'src/helpers/taskNoteService';
 import { frontmatterKey } from 'src/parsers/common';
 
 import { KanbanContext, SearchContext } from '../context';
@@ -84,12 +89,27 @@ const ItemInner = memo(function ItemInner({
     }
   }, [openTaskModal, path, item, setEditState]);
 
-  const hasLinkedNote = !!getLinkedTaskNote(stateManager, item);
+  const hasLinkedNote = !isStatic && !!getLinkedTaskNote(stateManager, item);
+  const linkedCanvas = !isStatic ? getLinkedProjectCanvas(stateManager, item.data.titleRaw) : null;
+  const hasLinkedCanvas = !!linkedCanvas;
+  const indicatorCount = (hasLinkedNote ? 1 : 0) + (hasLinkedCanvas ? 1 : 0);
 
   const onCreateOrOpenNote = useCallback(() => {
     if (path.length < 2) return;
     const laneTitle = stateManager.state?.children?.[path[0]]?.data.title;
     void createOrOpenTaskDetailNote({
+      stateManager,
+      boardModifiers,
+      item,
+      path,
+      laneTitle,
+    });
+  }, [stateManager, boardModifiers, item, path]);
+
+  const onCreateOrOpenCanvas = useCallback(() => {
+    if (path.length < 2) return;
+    const laneTitle = stateManager.state?.children?.[path[0]]?.data.title;
+    void createOrOpenTaskCanvas({
       stateManager,
       boardModifiers,
       item,
@@ -157,7 +177,16 @@ const ItemInner = memo(function ItemInner({
       className={c('item-content-wrapper')}
       {...ignoreAttr}
     >
-      <div className={c('item-title-wrapper')} {...ignoreAttr}>
+      <div
+        className={classcat([
+          c('item-title-wrapper'),
+          {
+            'kp-has-one-indicator': indicatorCount === 1,
+            'kp-has-two-indicators': indicatorCount === 2,
+          },
+        ])}
+        {...ignoreAttr}
+      >
         <ItemCheckbox
           boardModifiers={boardModifiers}
           item={item}
@@ -180,6 +209,8 @@ const ItemInner = memo(function ItemInner({
           onQuickEdit={onOpenQuickEdit}
           onCreateOrOpenNote={onCreateOrOpenNote}
           hasLinkedNote={hasLinkedNote}
+          onCreateOrOpenCanvas={onCreateOrOpenCanvas}
+          hasLinkedCanvas={hasLinkedCanvas}
         />
       </div>
       <ItemMetadata searchQuery={isMatch ? searchQuery : undefined} item={item} />

@@ -7,6 +7,7 @@ import {
   SIMPLE_PRIORITY_LEVELS_EN,
   SIMPLE_PRIORITY_LEVELS_ZH,
   addTagToRawTitle,
+  attachCanvasLinkToTaskRawTitle,
   buildDefaultProjectNoteContent,
   buildDefaultTaskNoteContent,
   computeBoardProgress,
@@ -16,6 +17,7 @@ import {
   extractStandaloneNoteLinkTarget,
   findCompletedLaneIndex,
   findReopenLaneIndex,
+  formatCardTitleForDisplay,
   formatDateBadgeText,
   formatDateRangeToken,
   getDateUrgency,
@@ -462,6 +464,35 @@ describe('status tones & task detail note helpers', () => {
       boardLink: '10-阶段项目/gpustack/board|board',
     });
     assert.equal(fm, '---\nsource: "[[10-阶段项目/gpustack/board|board]]"\n---\n');
+
+    // Coexistence with trailing .canvas link
+    const withCanvas = '数据集方案 [[notes/数据集方案.canvas|导图]]\n- 自己上传';
+    assert.equal(sanitizeProjectNoteFileName(withCanvas), '数据集方案');
+    assert.equal(extractStandaloneNoteLinkTarget(withCanvas), null);
+
+    const linkedWithCanvas = linkProjectNoteContent(withCanvas, '[[notes/数据集方案|数据集方案]]');
+    assert.equal(
+      linkedWithCanvas,
+      '[[notes/数据集方案|数据集方案]] [[notes/数据集方案.canvas|导图]]\n- 自己上传'
+    );
+    assert.equal(extractStandaloneNoteLinkTarget(linkedWithCanvas), 'notes/数据集方案');
+    assert.equal(unlinkProjectNoteContent(linkedWithCanvas), withCanvas);
+
+    // Clean card display helper strips trailing .canvas link & optionally unwraps standalone .md link
+    assert.equal(
+      formatCardTitleForDisplay(linkedWithCanvas, { unwrapStandaloneMdLink: true }),
+      '数据集方案\n- 自己上传'
+    );
+    assert.equal(
+      formatCardTitleForDisplay(withCanvas, { unwrapStandaloneMdLink: false }),
+      '数据集方案\n- 自己上传'
+    );
+    assert.equal(
+      formatCardTitleForDisplay('联调 [[架构说明]] 模块 [[docs/架构.canvas|导图]]', {
+        unwrapStandaloneMdLink: true,
+      }),
+      '联调 [[架构说明]] 模块'
+    );
   });
 });
 
@@ -530,5 +561,32 @@ describe('task descriptions and date previews', () => {
     assert.ok(next);
     assert.equal(next.label, 'Next week (12/28 – 2027-01-03)');
     assert.deepEqual(next.range, scheduleRange('2026-12-27', 'next'));
+  });
+
+  it('attaches .canvas link to tasks and preserves it across title, priority, date, tag, and detail-note edits', () => {
+    const base = '实现登录权限 #P0 @{2026-12-20..2026-12-25} #后端 ^blk1\n补充说明';
+    const withCanvas = attachCanvasLinkToTaskRawTitle(base, '[[docs/实现登录权限.canvas|导图]]');
+    assert.equal(
+      withCanvas,
+      '实现登录权限 [[docs/实现登录权限.canvas|导图]] #P0 @{2026-12-20..2026-12-25} #后端 ^blk1\n补充说明'
+    );
+    assert.equal(sanitizeTaskNoteFileName(withCanvas), '实现登录权限');
+
+    // Linking a .md detail note keeps the .canvas link intact
+    const withBoth = linkTaskTitleInRawTitle(withCanvas, '[[docs/实现登录权限.md|实现登录权限]]');
+    assert.equal(
+      withBoth,
+      '[[docs/实现登录权限.md|实现登录权限]] [[docs/实现登录权限.canvas|导图]] #P0 @{2026-12-20..2026-12-25} #后端 ^blk1\n补充说明'
+    );
+
+    // Editing task title / priority in modal preserves the .canvas link cleanly
+    const edited = updateTaskRawTitle(withCanvas, {
+      titleFirstLine: '实现登录与鉴权',
+      priority: 'P1',
+    });
+    assert.equal(
+      edited,
+      '实现登录与鉴权 [[docs/实现登录权限.canvas|导图]] #P1 @{2026-12-20..2026-12-25} #后端 ^blk1\n补充说明'
+    );
   });
 });

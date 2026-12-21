@@ -1,4 +1,4 @@
-import { Notice, TFile, TFolder, normalizePath } from 'obsidian';
+import { Menu, Notice, TFile, normalizePath } from 'obsidian';
 import { StateManager } from 'src/StateManager';
 import { applyTemplate } from 'src/components/helpers';
 import { Item, ProjectNote } from 'src/components/types';
@@ -6,48 +6,38 @@ import { Path } from 'src/dnd/types';
 import { bi, getLocaleCode } from 'src/lang/helpers';
 import { defaultDateTrigger } from 'src/settingHelpers';
 
+import { chooseAction, selectAttachment } from './attachmentDialogs';
+import { ensureDocs, resolveTarget } from './boardFiles';
 import { BoardModifiers } from './boardModifiers';
 import {
+  attachCanvasLinkToNote,
+  detachCanvasLinkFromNote,
+  extractCanvasLinkTarget,
+  serializeCanvasDocument,
+  stripCanvasLinkForDisplay,
+} from './noteCanvas';
+import { ProjectRequest, projectCanvas, projectPath } from './projectCanvas';
+import {
+  attachCanvasLinkToTaskRawTitle,
   buildDefaultProjectNoteContent,
   buildDefaultTaskNoteContent,
+  detachCanvasLinkFromTask,
   extractStandaloneNoteLinkTarget,
+  extractStandaloneTaskLinkTarget,
   linkProjectNoteContent,
   linkTaskTitleInRawTitle,
   sanitizeLinkDisplayAlias,
   sanitizeProjectNoteFileName,
   sanitizeTaskNoteFileName,
+  stripAllMetadataForDisplay,
   taskBody,
+  unlinkProjectNoteContent,
+  unlinkTaskTitleInRawTitle,
 } from './taskMetadata';
 
+export { getProjectIdeasCanvasFile } from './projectCanvas';
+
 export type TaskNoteOpenMode = 'split' | 'tab';
-
-async function ensureFolderPath(
-  stateManager: StateManager,
-  folderPath: string
-): Promise<TFolder | null> {
-  const normalized = normalizePath(folderPath);
-  if (!normalized || normalized === '/') {
-    return stateManager.app.vault.getRoot();
-  }
-
-  const existing = stateManager.app.vault.getAbstractFileByPath(normalized);
-  if (existing instanceof TFolder) {
-    return existing;
-  }
-
-  const segments = normalized.split('/').filter(Boolean);
-  let current = '';
-  for (const seg of segments) {
-    current = current ? `${current}/${seg}` : seg;
-    const node = stateManager.app.vault.getAbstractFileByPath(current);
-    if (!node) {
-      await stateManager.app.vault.createFolder(current);
-    }
-  }
-
-  const created = stateManager.app.vault.getAbstractFileByPath(normalized);
-  return created instanceof TFolder ? created : null;
-}
 
 function isLiveVaultFile(
   stateManager: StateManager,
@@ -55,22 +45,7 @@ function isLiveVaultFile(
 ): file is TFile {
   if (!(file instanceof TFile)) return false;
   const live = stateManager.app.vault.getAbstractFileByPath(file.path);
-  return live instanceof TFile;
-}
-
-function resolveExistingLinkedFile(stateManager: StateManager, item: Item): TFile | null {
-  if (isLiveVaultFile(stateManager, item.data.metadata.file)) {
-    return item.data.metadata.file;
-  }
-  const accessor = item.data.metadata.fileAccessor;
-  if (accessor?.target) {
-    const dest = stateManager.app.metadataCache.getFirstLinkpathDest(
-      accessor.target,
-      stateManager.file.path
-    );
-    if (isLiveVaultFile(stateManager, dest)) return dest;
-  }
-  return null;
+  return live === file;
 }
 
 async function openFileInPreferredLeaf(
@@ -88,18 +63,42 @@ async function openFileInPreferredLeaf(
   stateManager.app.workspace.setActiveLeaf(leaf, { focus: true });
 }
 
-export function getLinkedTaskNote(stateManager: StateManager, item: Item): TFile | null {
-  return resolveExistingLinkedFile(stateManager, item);
+export async function openExistingVaultFile(
+  stateManager: StateManager,
+  file: TFile | null | undefined
+): Promise<boolean> {
+  if (!isLiveVaultFile(stateManager, file)) return false;
+  const openMode = (stateManager.getSetting('task-note-open-mode') as TaskNoteOpenMode) || 'split';
+  await openFileInPreferredLeaf(stateManager, file, openMode);
+  return true;
 }
 
-export function getLinkedProjectNote(
-  stateManager: StateManager,
-  noteContent: string
-): TFile | null {
-  const target = extractStandaloneNoteLinkTarget(noteContent);
-  if (!target) return null;
-  const dest = stateManager.app.metadataCache.getFirstLinkpathDest(target, stateManager.file.path);
-  return isLiveVaultFile(stateManager, dest) ? dest : null;
+export function getLinkedTaskNote(stateManager: StateManager, item: Item): TFile | null {
+  return resolveTarget(stateManager, detailTarget(stateManager, item), 'md');
+}
+
+function detailTarget(m: StateManager, item: Item) {
+  return extractStandaloneTaskLinkTarget(
+    item.data.titleRaw,
+    m.getSetting('date-trigger') || defaultDateTrigger,
+    m.getPriorityLevels()
+  );
+}
+
+export function getLinkedProjectNote(m: StateManager, content: string) {
+  return resolveTarget(m, extractStandaloneNoteLinkTarget(content), 'md');
+}
+
+export function getLinkedProjectCanvas(m: StateManager, content: string) {
+  return resolveTarget(m, extractCanvasLinkTarget(content), 'canvas');
+}
+
+export function openOrSyncProjectIdeasCanvas(params: ProjectRequest) {
+  return openOnce(params.stateManager, 'project-ideas-canvas', async () => {
+    const file = await projectCanvas(params);
+    if (file) await openExistingVaultFile(params.stateManager, file);
+    return file;
+  });
 }
 
 // Serialize repeated clicks on the same card without blocking unrelated files.
@@ -124,102 +123,6 @@ async function openOnce(manager: StateManager, key: string, run: () => Promise<T
   }
 }
 
-export function createOrOpenProjectNoteDetail(params: {
-  stateManager: StateManager;
-  note: ProjectNote;
-}) {
-  return openOnce(params.stateManager, 'note:' + params.note.id, () => openProjectDetail(params));
-}
-
-async function openProjectDetail(params: {
-  stateManager: StateManager;
-  note: ProjectNote;
-}): Promise<TFile | null> {
-  const { stateManager, note } = params;
-  const noteContent = note.content;
-  const openMode = (stateManager.getSetting('task-note-open-mode') as TaskNoteOpenMode) || 'split';
-
-  const existingLinked = getLinkedProjectNote(stateManager, noteContent);
-  if (existingLinked) {
-    await openFileInPreferredLeaf(stateManager, existingLinked, openMode);
-    return existingLinked;
-  }
-
-  const locale = getLocaleCode();
-  const cleanFileName = sanitizeProjectNoteFileName(noteContent, locale);
-  const firstLinePlain = noteContent.split(/\r?\n/, 1)[0].trim();
-  const displayAlias = sanitizeLinkDisplayAlias(firstLinePlain) || cleanFileName;
-
-  const rawSubfolder = stateManager.getSetting('note-detail-subfolder');
-  const resolvedSubfolder =
-    typeof rawSubfolder === 'string'
-      ? rawSubfolder.trim().replace(/\{board\}/g, stateManager.file.basename)
-      : 'notes';
-
-  let targetFolder: TFolder | null = null;
-  if (resolvedSubfolder) {
-    const boardParentPath = stateManager.file.parent?.path || '';
-    const combinedPath = boardParentPath
-      ? `${boardParentPath}/${resolvedSubfolder}`
-      : resolvedSubfolder;
-    targetFolder = await ensureFolderPath(stateManager, combinedPath);
-  } else {
-    targetFolder = stateManager.app.fileManager.getNewFileParent(stateManager.file.path);
-  }
-
-  if (!targetFolder) {
-    new Notice(
-      bi(
-        '无法创建便签详情文件夹，请检查路径设置',
-        'Failed to create project note folder. Please check your folder setting.'
-      )
-    );
-    return null;
-  }
-
-  const targetFilePath = normalizePath(
-    targetFolder.path && targetFolder.path !== '/'
-      ? `${targetFolder.path}/${cleanFileName}.md`
-      : `${cleanFileName}.md`
-  );
-
-  let targetFile: TFile;
-  const existingAtPath = stateManager.app.vault.getAbstractFileByPath(targetFilePath);
-
-  if (existingAtPath instanceof TFile) {
-    targetFile = existingAtPath;
-    await openFileInPreferredLeaf(stateManager, targetFile, openMode);
-    new Notice(
-      bi(
-        `已关联已有便签文档：${targetFile.basename}`,
-        `Linked existing note: ${targetFile.basename}`
-      )
-    );
-  } else {
-    const initialContent = buildDefaultProjectNoteContent({
-      boardBasename: stateManager.file.basename,
-      boardLink: `${stateManager.file.path.replace(/\.md$/i, '')}|${stateManager.file.basename}`,
-    });
-
-    targetFile = await stateManager.app.vault.create(targetFilePath, initialContent);
-    await openFileInPreferredLeaf(stateManager, targetFile, openMode);
-    new Notice(
-      bi(`已创建便签详情文档：${targetFile.path}`, `Created note detail: ${targetFile.path}`)
-    );
-  }
-
-  const markdownLink = stateManager.app.fileManager.generateMarkdownLink(
-    targetFile,
-    stateManager.file.path,
-    undefined,
-    displayAlias
-  );
-  const nextContent = linkProjectNoteContent(noteContent, markdownLink);
-  if (!stateManager.getAView() || !stateManager.updateProjectNote(note, nextContent)) return null;
-
-  return targetFile;
-}
-
 interface TaskDetailRequest {
   stateManager: StateManager;
   boardModifiers: BoardModifiers;
@@ -227,137 +130,249 @@ interface TaskDetailRequest {
   path: Path;
   laneTitle?: string;
 }
+interface NoteRequest {
+  stateManager: StateManager;
+  note: ProjectNote;
+}
+type Request = TaskDetailRequest | NoteRequest;
+type Kind = 'md' | 'canvas';
 
+export function createOrOpenProjectNoteDetail(params: NoteRequest) {
+  return openAttachment(params, 'md');
+}
+export function createOrOpenProjectNoteCanvas(params: NoteRequest) {
+  return openAttachment(params, 'canvas');
+}
 export function createOrOpenTaskDetailNote(params: TaskDetailRequest) {
-  return openOnce(params.stateManager, 'task:' + params.item.id, () => openTaskDetail(params));
+  return openAttachment(params, 'md');
+}
+export function createOrOpenTaskCanvas(params: TaskDetailRequest) {
+  return openAttachment(params, 'canvas');
 }
 
-async function openTaskDetail(params: TaskDetailRequest): Promise<TFile | null> {
-  const { stateManager, boardModifiers, item, laneTitle } = params;
-  const openMode = (stateManager.getSetting('task-note-open-mode') as TaskNoteOpenMode) || 'split';
+function requestText(r: Request) {
+  return 'item' in r ? r.item.data.titleRaw : r.note.content;
+}
 
-  // 1. If already linked to an existing Markdown note, open it directly
-  const existingLinked = resolveExistingLinkedFile(stateManager, item);
-  if (existingLinked) {
-    await openFileInPreferredLeaf(stateManager, existingLinked, openMode);
-    return existingLinked;
+function targetFor(r: Request, kind: Kind) {
+  if (kind === 'canvas') return extractCanvasLinkTarget(requestText(r));
+  return 'item' in r
+    ? detailTarget(r.stateManager, r.item)
+    : extractStandaloneNoteLinkTarget(r.note.content);
+}
+
+export function missingLinks(
+  m: StateManager,
+  source: Item | ProjectNote,
+  linkedNote: TFile | null,
+  linkedCanvas: TFile | null
+) {
+  if (linkedNote && linkedCanvas) return [];
+  const raw = 'content' in source ? source.content : source.data.titleRaw;
+  const md = 'content' in source ? extractStandaloneNoteLinkTarget(raw) : detailTarget(m, source);
+  const canvas = extractCanvasLinkTarget(raw);
+  return [md && !linkedNote ? md : '', canvas && !linkedCanvas ? canvas : ''].filter(Boolean);
+}
+
+function writeLink(r: Request, kind: Kind, file?: TFile) {
+  const m = r.stateManager;
+  if (!m.getAView()) return false;
+  const raw = requestText(r);
+  const trigger = m.getSetting('date-trigger') || defaultDateTrigger;
+  const levels = m.getPriorityLevels();
+  const display =
+    'item' in r
+      ? stripAllMetadataForDisplay(raw, trigger, levels)
+      : stripCanvasLinkForDisplay(unlinkProjectNoteContent(raw)).split(/\r?\n/, 1)[0];
+  const alias = kind === 'canvas' ? bi('导图', 'Canvas') : sanitizeLinkDisplayAlias(display);
+  const link = file
+    ? m.app.fileManager.generateMarkdownLink(file, m.file.path, undefined, alias)
+    : '';
+  if ('note' in r) {
+    const content =
+      kind === 'canvas'
+        ? link
+          ? attachCanvasLinkToNote(raw, link)
+          : detachCanvasLinkFromNote(raw)
+        : link
+          ? linkProjectNoteContent(raw, link)
+          : unlinkProjectNoteContent(raw);
+    return m.updateProjectNote(r.note, content);
   }
-
-  const locale = getLocaleCode();
-  const dateTrigger = (stateManager.getSetting('date-trigger') as string) || defaultDateTrigger;
-  const priorityLevels = stateManager.getPriorityLevels();
-  const cleanFileName = sanitizeTaskNoteFileName(
-    item.data.titleRaw,
-    dateTrigger,
-    locale,
-    priorityLevels
-  );
-
-  // 2. Resolve target folder: sibling subfolder under current board folder by default
-  const rawSubfolder = stateManager.getSetting('task-note-subfolder');
-  const resolvedSubfolder =
-    typeof rawSubfolder === 'string'
-      ? rawSubfolder.trim().replace(/\{board\}/g, stateManager.file.basename)
-      : 'tasks';
-
-  let targetFolder: TFolder | null = null;
-  if (resolvedSubfolder) {
-    const boardParentPath = stateManager.file.parent?.path || '';
-    const combinedPath = boardParentPath
-      ? `${boardParentPath}/${resolvedSubfolder}`
-      : resolvedSubfolder;
-    targetFolder = await ensureFolderPath(stateManager, combinedPath);
-  } else {
-    const legacyFolder = stateManager.getSetting('new-note-folder') as string | undefined;
-    if (legacyFolder) {
-      targetFolder = await ensureFolderPath(stateManager, legacyFolder);
-    } else {
-      targetFolder = stateManager.app.fileManager.getNewFileParent(stateManager.file.path);
-    }
+  const current = m.findTask(r.item.id);
+  if (!current || current.item.data.titleRaw !== raw) {
+    new Notice(bi('任务已变更，未修改关联', 'Task changed. Link not applied.'));
+    return false;
   }
+  const next =
+    kind === 'canvas'
+      ? link
+        ? attachCanvasLinkToTaskRawTitle(raw, link, trigger, levels)
+        : detachCanvasLinkFromTask(raw, trigger, levels)
+      : link
+        ? linkTaskTitleInRawTitle(raw, link, trigger, levels)
+        : unlinkTaskTitleInRawTitle(raw, trigger, levels);
+  return r.boardModifiers.updateItem(current.path, m.updateItemContent(current.item, next));
+}
 
-  if (!targetFolder) {
-    new Notice(
-      bi(
-        '无法创建任务详情文件夹，请检查路径设置',
-        'Failed to create task note folder. Please check your folder setting.'
-      )
+function initialFile(r: Request, kind: Kind, title: string) {
+  if (kind === 'canvas') return serializeCanvasDocument({ nodes: [], edges: [] });
+  const board = r.stateManager.file;
+  const source = {
+    boardBasename: board.basename,
+    boardLink: board.path.replace(/\.md$/i, '') + '|' + board.basename,
+  };
+  if ('note' in r) return buildDefaultProjectNoteContent(source);
+  const meta = r.item.data.metadata;
+  return buildDefaultTaskNoteContent({
+    ...source,
+    title,
+    body: taskBody(r.item.data.titleRaw),
+    status: r.laneTitle,
+    priority: meta.priority,
+    startDateStr: meta.startDateStr,
+    dueDateStr: meta.dueDateStr,
+    tags: meta.tags,
+    locale: getLocaleCode(),
+  });
+}
+
+function pickExisting(r: Request, kind?: Kind) {
+  const m = r.stateManager;
+  const files = m.app.vault
+    .getFiles()
+    .filter(
+      (f) =>
+        f.path !== m.file.path &&
+        (kind ? f.extension === kind : ['md', 'canvas'].includes(f.extension))
     );
-    return null;
+  if (!files.length) {
+    new Notice(bi('没有可关联的文件', 'No matching files.'));
+    return;
   }
+  selectAttachment(m.app, files, (file) => {
+    if (isLiveVaultFile(m, file) && (file.extension === 'md' || file.extension === 'canvas'))
+      writeLink(r, file.extension, file);
+  });
+}
 
-  const targetFilePath = normalizePath(
-    targetFolder.path && targetFolder.path !== '/'
-      ? `${targetFolder.path}/${cleanFileName}.md`
-      : `${cleanFileName}.md`
-  );
-
-  const newNoteTemplatePath = stateManager.getSetting('new-note-template') as string | undefined;
-
-  let targetFile: TFile;
-  const existingAtPath = stateManager.app.vault.getAbstractFileByPath(targetFilePath);
-
-  if (existingAtPath instanceof TFile) {
-    // Reuse existing file cleanly without overwriting
-    targetFile = existingAtPath;
-    await openFileInPreferredLeaf(stateManager, targetFile, openMode);
-    new Notice(
-      bi(
-        `已关联已有详情文档：${targetFile.basename}`,
-        `Linked existing task note: ${targetFile.basename}`
-      )
-    );
-  } else {
-    const initialContent = newNoteTemplatePath
-      ? ''
-      : buildDefaultTaskNoteContent({
-          body: taskBody(item.data.titleRaw),
-          title: cleanFileName,
-          boardBasename: stateManager.file.basename,
-          boardLink: `${stateManager.file.path.replace(/\.md$/i, '')}|${stateManager.file.basename}`,
-          status: laneTitle,
-          priority: item.data.metadata.priority,
-          startDateStr: item.data.metadata.startDateStr,
-          dueDateStr: item.data.metadata.dueDateStr,
-          tags: item.data.metadata.tags,
-          locale,
-        });
-
-    targetFile = await stateManager.app.vault.create(targetFilePath, initialContent);
-    await openFileInPreferredLeaf(stateManager, targetFile, openMode);
-
-    if (newNoteTemplatePath) {
-      await applyTemplate(stateManager, newNoteTemplatePath);
+// Never silently adopt an unrelated file just because two cards have the same title.
+function openAttachment(r: Request, kind: Kind) {
+  const m = r.stateManager;
+  const key = 'item' in r ? 'task:' + r.item.id : 'note:' + r.note.id;
+  return openOnce(m, key, async () => {
+    const raw = requestText(r);
+    const target = targetFor(r, kind);
+    const existing = resolveTarget(m, target, kind);
+    if (existing) {
+      await openExistingVaultFile(m, existing);
+      return existing;
     }
+    if (target) {
+      const action = await chooseAction(
+        m.app,
+        bi('关联文件未找到', 'Linked file missing'),
+        target,
+        [
+          bi('重新关联', 'Relink'),
+          bi('在关联目录新建', 'Create in board folder'),
+          bi('解除关联', 'Unlink'),
+        ]
+      );
+      if (action === 0) pickExisting(r, kind);
+      if (action === 2) writeLink(r, kind);
+      if (action !== 1) return null;
+    }
+    const title =
+      'item' in r
+        ? sanitizeTaskNoteFileName(
+            raw,
+            m.getSetting('date-trigger') || defaultDateTrigger,
+            getLocaleCode(),
+            m.getPriorityLevels()
+          )
+        : sanitizeProjectNoteFileName(raw, getLocaleCode());
+    const folder = await ensureDocs(m);
+    const pathFor = (n: number) =>
+      normalizePath(folder + '/' + title + (n > 1 ? ' ' + n : '') + '.' + kind);
+    let path = pathFor(1);
+    const reserved = projectPath(m).normalize('NFC').toLowerCase();
+    const isReserved = (candidate: string) => candidate.normalize('NFC').toLowerCase() === reserved;
+    const { vault } = m.app;
+    const conflict = vault.getAbstractFileByPath(path);
+    if (conflict instanceof TFile && !isReserved(path)) {
+      const choice = await chooseAction(m.app, bi('已存在同名文件', 'File already exists'), path, [
+        bi('新建独立文件', 'Create separate file'),
+        bi('关联已有文件', 'Link existing file'),
+      ]);
+      if (choice < 0) return null;
+      if (choice === 1) {
+        if (vault.getAbstractFileByPath(path) !== conflict || !writeLink(r, kind, conflict))
+          return null;
+        await openExistingVaultFile(m, conflict);
+        return conflict;
+      }
+    }
+    for (let n = 2; isReserved(path) || vault.getAbstractFileByPath(path); n++) path = pathFor(n);
+    const template = kind === 'md' && 'item' in r && m.getSetting('new-note-template');
+    const file = await vault.create(path, template ? '' : initialFile(r, kind, title));
+    if (!(await openExistingVaultFile(m, file))) return null;
+    if (template) await applyTemplate(m, template);
+    if (!isLiveVaultFile(m, file) || !writeLink(r, kind, file)) return null;
+    new Notice(bi('已创建并关联 ' + file.path, 'Created and linked ' + file.path));
+    return file;
+  });
+}
 
-    new Notice(bi(`已创建详情文档：${targetFile.path}`, `Created task note: ${targetFile.path}`));
-  }
-
-  // 3. Losslessly convert task title into clickable link while keeping priority, dates, tags & blockId
-  const markdownLink = stateManager.app.fileManager.generateMarkdownLink(
-    targetFile,
-    stateManager.file.path,
-    undefined,
-    cleanFileName
+export function showAttachments(r: Request, event: MouseEvent) {
+  const m = r.stateManager;
+  const menu = new Menu();
+  menu.addItem((i) =>
+    i
+      .setTitle(bi('关联已有文件', 'Link existing file'))
+      .setIcon('link')
+      .onClick(() => pickExisting(r))
   );
-  const current = stateManager.findTask(item.id);
-  if (!stateManager.getAView() || !current || current.item.data.titleRaw !== item.data.titleRaw) {
-    new Notice(bi('原任务已变更，未写入详情链接', 'Task changed. Detail link was not applied.'));
-    return null;
+  for (const kind of ['md', 'canvas'] as const) {
+    const target = targetFor(r, kind);
+    if (!target) continue;
+    const file = resolveTarget(m, target, kind);
+    const label = kind === 'md' ? bi('详情文档', 'detail note') : bi('白板', 'canvas');
+    menu.addSeparator();
+    menu.addItem((i) =>
+      i
+        .setIcon(file ? 'file' : 'alert-triangle')
+        .setTitle(
+          file
+            ? bi('打开' + label, 'Open ' + label)
+            : bi('修复失效链接 · ', 'Repair link · ') + target
+        )
+        .onClick(() => {
+          void openAttachment(r, kind);
+        })
+    );
+    if (file) {
+      const explorer = m.app.workspace.getLeavesOfType('file-explorer')[0];
+      const view = explorer?.view as unknown as { revealInFolder?: (file: TFile) => void };
+      if (view?.revealInFolder)
+        menu.addItem((i) =>
+          i
+            .setIcon('folder')
+            .setTitle(bi('在文件列表中显示', 'Reveal in file explorer · ') + file.name)
+            .onClick(async () => {
+              await m.app.workspace.revealLeaf(explorer);
+              view.revealInFolder(file);
+            })
+        );
+    }
+    menu.addItem((i) =>
+      i
+        .setIcon('unlink')
+        .setTitle(bi('解除关联 · ', 'Unlink ') + label)
+        .onClick(() => {
+          writeLink(r, kind);
+        })
+    );
   }
-  const nextTitleRaw = linkTaskTitleInRawTitle(
-    current.item.data.titleRaw,
-    markdownLink,
-    dateTrigger,
-    priorityLevels
-  );
-  if (
-    !boardModifiers.updateItem(
-      current.path,
-      stateManager.updateItemContent(current.item, nextTitleRaw)
-    )
-  )
-    return null;
-
-  return targetFile;
+  menu.showAtMouseEvent(event);
 }

@@ -15,12 +15,20 @@ import { StateManager } from 'src/StateManager';
 import { useNestedEntityPath } from 'src/dnd/components/Droppable';
 import { Path } from 'src/dnd/types';
 import {
+  formatCardTitleForDisplay,
   formatDateBadgeText,
   getDateUrgency,
   getPriorityToneClass,
   getSemanticTagTone,
   taskBody,
 } from 'src/helpers/taskMetadata';
+import {
+  getLinkedProjectCanvas,
+  getLinkedTaskNote,
+  missingLinks,
+  showAttachments,
+  openExistingVaultFile,
+} from 'src/helpers/taskNoteService';
 import { bi, getLocaleCode } from 'src/lang/helpers';
 import { getTaskStatusDone, toggleTaskString } from 'src/parsers/helpers/inlineMetadata';
 
@@ -183,8 +191,7 @@ export function Tags({
               c('item-tag'),
               !tagColor && `kp-tag-tone-${getSemanticTagTone(tag)}`,
               {
-                'is-search-match':
-                  !!searchQuery && tag.toLocaleLowerCase().contains(searchQuery),
+                'is-search-match': !!searchQuery && tag.toLocaleLowerCase().contains(searchQuery),
               },
             ])}
             style={
@@ -215,6 +222,7 @@ export const ItemContent = memo(function ItemContent({
   const { stateManager, filePath, boardModifiers } = useContext(KanbanContext);
   const getDateColor = useGetDateColorFn(stateManager);
   const titleRef = useRef<string | null>(null);
+  const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
     if (editState === EditingState.complete) {
@@ -299,6 +307,13 @@ export const ItemContent = memo(function ItemContent({
   }
 
   const body = taskBody(item.data.titleRaw);
+  const linkedNote = !isStatic ? getLinkedTaskNote(stateManager, item) : null;
+  const linkedCanvas = !isStatic ? getLinkedProjectCanvas(stateManager, item.data.titleRaw) : null;
+  const primaryLinkedFile = linkedNote || linkedCanvas;
+  const missing = isStatic ? [] : missingLinks(stateManager, item, linkedNote, linkedCanvas);
+  const displayTitle = formatCardTitleForDisplay(item.data.title, {
+    unwrapStandaloneMdLink: !!linkedNote || !!missing.length,
+  });
   const priority = item.data.metadata.priority;
   const priorityLevels = stateManager.getPriorityLevels();
   const priorityToneClass = getPriorityToneClass(priority, priorityLevels);
@@ -312,22 +327,57 @@ export const ItemContent = memo(function ItemContent({
 
   return (
     <div onClick={onWrapperClick} className={c('item-title')}>
-      {isStatic ? (
-        <MarkdownClonedPreviewRenderer
-          entityId={item.id}
-          className={c('item-markdown')}
-          markdownString={item.data.title}
-          searchQuery={searchQuery}
-          onPointerUp={onCheckboxContainerClick}
-        />
-      ) : (
-        <MarkdownRenderer
-          entityId={item.id}
-          className={c('item-markdown')}
-          markdownString={item.data.title}
-          searchQuery={searchQuery}
-          onPointerUp={onCheckboxContainerClick}
-        />
+      <div
+        className={classcat(['kp-item-title-row', { 'has-linked-detail': !!primaryLinkedFile }])}
+        onPointerDown={(e) => {
+          if (!primaryLinkedFile || e.button !== 0) return;
+          pointerDownPosRef.current = { x: e.clientX, y: e.clientY };
+        }}
+        onClick={(e) => {
+          if (!primaryLinkedFile) return;
+          const target = e.target as HTMLElement | null;
+          if (target?.closest('a, button, input, .clickable-icon, .task-list-item-checkbox')) {
+            return;
+          }
+          const start = pointerDownPosRef.current;
+          pointerDownPosRef.current = null;
+          if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5) return;
+          if (activeWindow.getSelection()?.toString()) return;
+          e.stopPropagation();
+          void openExistingVaultFile(stateManager, primaryLinkedFile);
+        }}
+      >
+        {isStatic ? (
+          <MarkdownClonedPreviewRenderer
+            entityId={item.id}
+            className={c('item-markdown')}
+            markdownString={displayTitle}
+            searchQuery={searchQuery}
+            onPointerUp={onCheckboxContainerClick}
+          />
+        ) : (
+          <MarkdownRenderer
+            entityId={item.id}
+            className={c('item-markdown')}
+            markdownString={displayTitle}
+            searchQuery={searchQuery}
+            onPointerUp={onCheckboxContainerClick}
+          />
+        )}
+      </div>
+      {missing.length > 0 && (
+        <button
+          type="button"
+          className="kp-file-warning"
+          data-ignore-drag={true}
+          title={missing.join(', ')}
+          onClick={(e) => {
+            e.stopPropagation();
+            showAttachments({ stateManager, boardModifiers, item, path }, e);
+          }}
+        >
+          {bi('修复失效链接', 'Repair link')}
+        </button>
       )}
       {body.trim() && (
         <details className="kp-card-description" data-ignore-drag={true}>
@@ -348,12 +398,10 @@ export const ItemContent = memo(function ItemContent({
           {hasPills && (
             <div className="kp-card-pills">
               {priority && (
-                <button type="button" data-ignore-drag={true}
-                  className={classcat([
-                    'kp-pill',
-                    'kp-priority-pill',
-                    priorityToneClass,
-                  ])}
+                <button
+                  type="button"
+                  data-ignore-drag={true}
+                  className={classcat(['kp-pill', 'kp-priority-pill', priorityToneClass])}
                   onClick={(e) => {
                     if (!onOpenQuickEdit) return;
                     showFieldMenu(e, stateManager, item, 'priority', onOpenQuickEdit);
@@ -363,17 +411,18 @@ export const ItemContent = memo(function ItemContent({
                 </button>
               )}
               {hasIsoDate && (
-                <button type="button" data-ignore-drag={true}
-                  className={classcat([
-                    'kp-pill',
-                    'kp-date-pill',
-                    `is-${dateUrgency}`,
-                  ])}
+                <button
+                  type="button"
+                  data-ignore-drag={true}
+                  className={classcat(['kp-pill', 'kp-date-pill', `is-${dateUrgency}`])}
                   aria-label={
                     dateUrgency === 'overdue'
                       ? bi('已逾期，点击修改日期', 'Overdue — click to edit dates')
                       : dateUrgency === 'due-soon'
-                        ? bi('临期（2天内到期），点击修改日期', 'Due soon (within 2 days) — click to edit dates')
+                        ? bi(
+                            '临期（2天内到期），点击修改日期',
+                            'Due soon (within 2 days) — click to edit dates'
+                          )
                         : bi('点击修改日期', 'Click to edit dates')
                   }
                   onClick={(e) => {

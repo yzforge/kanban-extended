@@ -189,33 +189,29 @@ export function listItemToItemData(stateManager: StateManager, md: string, item:
         return true;
       }
 
-      if (genericNode.type === 'embedWikilink') {
-        itemData.metadata.fileAccessor = (genericNode as FileNode).fileAccessor;
+      // Body references are not the task's primary linked file.
+      if (
+        node.position?.start?.line !== item.position?.start?.line ||
+        itemData.metadata.fileAccessor ||
+        !['wikilink', 'link', 'embedWikilink', 'embedLink'].includes(genericNode.type)
+      )
         return true;
+      const fileNode = genericNode as FileNode;
+      const accessor = fileNode.fileAccessor;
+      if (!accessor || /\.canvas$/i.test(accessor.target)) return true;
+      itemData.metadata.fileAccessor = accessor;
+      if (genericNode.type === 'wikilink' || genericNode.type === 'link') {
+        itemData.metadata.fileMetadata = fileNode.fileMetadata;
+        itemData.metadata.fileMetadataOrder = fileNode.fileMetadataOrder;
       }
-
-      if (genericNode.type === 'wikilink') {
-        itemData.metadata.fileAccessor = (genericNode as FileNode).fileAccessor;
-        itemData.metadata.fileMetadata = (genericNode as FileNode).fileMetadata;
-        itemData.metadata.fileMetadataOrder = (genericNode as FileNode).fileMetadataOrder;
-        return true;
-      }
-
-      if (genericNode.type === 'link' && (genericNode as FileNode).fileAccessor) {
-        itemData.metadata.fileAccessor = (genericNode as FileNode).fileAccessor;
-        itemData.metadata.fileMetadata = (genericNode as FileNode).fileMetadata;
-        itemData.metadata.fileMetadataOrder = (genericNode as FileNode).fileMetadataOrder;
-        return true;
-      }
-
-      if (genericNode.type === 'embedLink') {
-        itemData.metadata.fileAccessor = (genericNode as FileNode).fileAccessor;
-        return true;
-      }
+      return true;
     }
   );
 
-  const fullPreprocessedTitle = preprocessTitle(stateManager, dedentNewLines(executeDeletion(title)));
+  const fullPreprocessedTitle = preprocessTitle(
+    stateManager,
+    dedentNewLines(executeDeletion(title))
+  );
   // Render crisp single-level task title across cards & tables while preserving full multi-line titleRaw losslessly
   itemData.title = fullPreprocessedTitle.split(/\r?\n/)[0].trim();
 
@@ -301,7 +297,9 @@ function listItemToProjectNote(md: string, item: ListItem): ProjectNote | null {
       : endNode.position.end.offset;
 
   const raw = getStringFromBoundary(md, { start, end });
-  const content = dedentNewLines(replaceBrs(raw)).replace(/^\[[ xX]\]\s+/, '').trim();
+  const content = dedentNewLines(replaceBrs(raw))
+    .replace(/^\[[ xX]\]\s+/, '')
+    .trim();
   if (!content) return null;
 
   return {

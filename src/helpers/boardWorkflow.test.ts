@@ -12,12 +12,17 @@ let notices,
   TFolder,
   getBoardModifiers,
   createOrOpenTaskDetailNote,
-  createOrOpenProjectNoteDetail;
+  createOrOpenTaskCanvas,
+  createOrOpenProjectNoteDetail,
+  openOrSyncProjectIdeasCanvas,
+  getLinkedTaskNote,
+  createOrOpenProjectNoteCanvas;
 before(async () => {
   const stubs = {
     obsidian: `export const notices = []; export class Notice { constructor(message) { notices.push(message); } }
       export class TFile {}
       export class TFolder {}
+      export class Modal {} export class FuzzySuggestModal {} export class Menu {}
       export const normalizePath = path => path;
       export const moment = { isMoment: () => false };
       export const getLanguage = () => 'zh';
@@ -45,7 +50,7 @@ before(async () => {
       export {DragManager} from './src/dnd/managers/DragManager';
       export {TFile,TFolder,notices} from 'obsidian';
       export {getBoardModifiers} from './src/helpers/boardModifiers';
-      export {createOrOpenTaskDetailNote,createOrOpenProjectNoteDetail} from './src/helpers/taskNoteService';`,
+      export {openOrSyncProjectIdeasCanvas,getLinkedTaskNote,createOrOpenTaskDetailNote,createOrOpenTaskCanvas,createOrOpenProjectNoteDetail,createOrOpenProjectNoteCanvas} from './src/helpers/taskNoteService';`,
       resolveDir: process.cwd(),
     },
     bundle: true,
@@ -74,12 +79,19 @@ before(async () => {
     TFolder,
     getBoardModifiers,
     createOrOpenTaskDetailNote,
+    createOrOpenTaskCanvas,
     createOrOpenProjectNoteDetail,
+    openOrSyncProjectIdeasCanvas,
+    getLinkedTaskNote,
+    createOrOpenProjectNoteCanvas,
   } = await import(
     'data:text/javascript;base64,' + Buffer.from(result.outputFiles[0].contents).toString('base64')
   ));
   globalThis.activeWindow = globalThis;
-  globalThis.app = { vault: { getConfig: () => false }, metadataCache: { getFirstLinkpathDest: () => null } };
+  globalThis.app = {
+    vault: { getConfig: () => false },
+    metadataCache: { getFirstLinkpathDest: () => null },
+  };
   Array.prototype.first = function () {
     return this[0];
   };
@@ -118,9 +130,7 @@ async function open(md = sample) {
 
 // A virtual vault can interleave another board action while a detail file opens.
 function mockDetails(m, onOpen) {
-  const files = new Map(
-    ['tasks', 'notes'].map((path) => [path, Object.assign(new TFolder(), { path })])
-  );
+  const files = new Map(['docs'].map((path) => [path, Object.assign(new TFolder(), { path })]));
   let writes = 0;
   m.app = {
     vault: {
@@ -149,8 +159,13 @@ describe('board workflow', () => {
     const item = m.state.children[0].children[1];
     assert.equal(item.data.titleRaw, 'Plan #P1\n' + body);
     const count = mockDetails(m, async () => {});
-    const params = { stateManager: m, boardModifiers: getBoardModifiers(m.getAView(), m),
-      item, path: [0, 1], laneTitle: 'Todo' };
+    const params = {
+      stateManager: m,
+      boardModifiers: getBoardModifiers(m.getAView(), m),
+      item,
+      path: [0, 1],
+      laneTitle: 'Todo',
+    };
     const file = await createOrOpenTaskDetailNote(params);
     assert.ok(file.content.endsWith('---\n\n' + body + '\n'));
     assert.ok(m.findTask(item.id).item.data.titleRaw.endsWith('\n' + body));
@@ -293,7 +308,7 @@ describe('board workflow', () => {
     assert.equal(duplicate, null);
     assert.equal(count(), 1);
     assert.equal(m.state.children[0].children[0].data.titleRaw, '新增');
-    assert.ok(m.findTask(item.id).item.data.titleRaw.includes('[[tasks/'));
+    assert.ok(m.findTask(item.id).item.data.titleRaw.includes('[[docs/'));
   });
 
   it('refuses a stale detail link when the note was edited while opening', async () => {
@@ -509,7 +524,10 @@ describe('Large boards, split panes and Markdown', () => {
     const view = m.getAView();
     const other = { ...view };
     m.viewSet.add(other);
-    const folds = new Map([[view, [false, true]], [other, [true, false]]]);
+    const folds = new Map([
+      [view, [false, true]],
+      [other, [true, false]],
+    ]);
     for (const pane of m.viewSet) {
       pane.getViewState = () => folds.get(pane);
       pane.setViewState = (key, value, op) => {
@@ -546,7 +564,10 @@ describe('Large boards, split panes and Markdown', () => {
     m.addProjectNote('Before settings');
     assert.equal(m.canUndo, true);
     const { data } = m.state;
-    m.setState({ ...m.state, data: { ...data, settings: { ...data.settings, 'lane-width': 350 } } });
+    m.setState({
+      ...m.state,
+      data: { ...data, settings: { ...data.settings, 'lane-width': 350 } },
+    });
     assert.equal(m.canUndo, false);
   });
 
@@ -568,5 +589,240 @@ describe('Large boards, split panes and Markdown', () => {
     );
     assert.deepEqual(m.state.data.settings['list-collapse'], [false, false, true]);
     assert.equal((await open(view.data)).state.children[1].data.title, 'Review');
+  });
+
+  it('creates .canvas alongside .md detail note in unified docs/ and unlinks only the deleted .canvas file', async () => {
+    const m = await open();
+    mockDetails(m, async () => {});
+    const note = m.state.data.notes[0];
+
+    // 1. Create .md detail note first
+    const mdFile = await createOrOpenProjectNoteDetail({ stateManager: m, note });
+    assert.ok(mdFile);
+    assert.equal(m.state.data.notes[0].content, '[[docs/甲.md]]');
+
+    // 2. Create .canvas on the same note -> both coexist in docs/
+    const canvasFile = await createOrOpenProjectNoteCanvas({
+      stateManager: m,
+      note: m.state.data.notes[0],
+    });
+    assert.ok(canvasFile);
+    assert.equal(m.state.data.notes[0].content, '[[docs/甲.md]] [[docs/甲.canvas]]');
+
+    // 3. Deleting the .canvas file removes only the .canvas link and preserves the .md link
+    const deletedCanvas = Object.assign(new TFile(), {
+      path: 'docs/甲.canvas',
+      name: '甲.canvas',
+      basename: '甲',
+      extension: 'canvas',
+    });
+    m.unlinkDeletedNote(deletedCanvas);
+    assert.equal(m.state.data.notes[0].content, '[[docs/甲.md]]');
+  });
+
+  it('creates blank per-note canvas and auto-unlinks deleted .md and .canvas files on tasks', async () => {
+    const m = await open();
+    const createdFiles = new Map<string, string>();
+    const origCreate = m.app.vault.create;
+    mockDetails(m, async () => {});
+    const wrappedCreate = m.app.vault.create;
+    m.app.vault.create = async (path: string, data: string) => {
+      createdFiles.set(path, data);
+      return wrappedCreate(path, data);
+    };
+
+    // 1. Per-note canvas starts as a clean blank whiteboard
+    const note = m.state.data.notes[0];
+    const canvasFile = await createOrOpenProjectNoteCanvas({ stateManager: m, note });
+    assert.ok(canvasFile);
+    assert.deepEqual(JSON.parse(createdFiles.get('docs/甲.canvas') || '{}'), {
+      nodes: [],
+      edges: [],
+    });
+
+    // 2. Convert canvas-linked note to task, then delete the .canvas -> task keeps plain title without canvas link
+    m.convertProjectNoteToTask(m.state.data.notes[0], 0);
+    const convertedTask = m.state.children[0].children.find((i) =>
+      i.data.titleRaw.includes('甲.canvas')
+    );
+    assert.ok(convertedTask);
+
+    m.unlinkDeletedNote(
+      Object.assign(new TFile(), {
+        path: 'docs/甲.canvas',
+        name: '甲.canvas',
+        basename: '甲',
+        extension: 'canvas',
+      })
+    );
+    const afterCanvasDelete = m.findTask(convertedTask.id);
+    assert.ok(afterCanvasDelete);
+    assert.equal(afterCanvasDelete.item.data.titleRaw, '甲');
+
+    // 3. Task with shortest-path wikilink [[测试]] unlinks cleanly even if fileAccessor is missing
+    const firstTask = m.state.children[0].children[0];
+    const mod = getBoardModifiers(m.getAView(), m);
+    mod.updateItem([0, 0], m.updateItemContent(firstTask, '[[测试]] #P0 @{2026-12-31} #后端'));
+    m.state.children[0].children[0].data.metadata.fileAccessor = undefined;
+    m.state.children[0].children[0].data.metadata.file = undefined;
+
+    m.unlinkDeletedNote(
+      Object.assign(new TFile(), {
+        path: 'docs/测试.md',
+        name: '测试.md',
+        basename: '测试',
+        extension: 'md',
+      })
+    );
+    assert.equal(m.state.children[0].children[0].data.titleRaw, '测试 #P0 @{2026-12-31} #后端');
+
+    // 4. Directly create blank .canvas + .md detail note on a task, then unlink each independently
+    const taskForBoth = m.state.children[0].children[0];
+    const taskCanvasFile = await createOrOpenTaskCanvas({
+      stateManager: m,
+      boardModifiers: mod,
+      item: taskForBoth,
+      path: [0, 0],
+      laneTitle: '未完成',
+    });
+    assert.ok(taskCanvasFile);
+    assert.deepEqual(JSON.parse(createdFiles.get('docs/测试.canvas') || '{}'), {
+      nodes: [],
+      edges: [],
+    });
+    assert.equal(
+      m.state.children[0].children[0].data.titleRaw,
+      '测试 [[docs/测试.canvas]] #P0 @{2026-12-31} #后端'
+    );
+
+    const taskMdFile = await createOrOpenTaskDetailNote({
+      stateManager: m,
+      boardModifiers: mod,
+      item: m.state.children[0].children[0],
+      path: [0, 0],
+      laneTitle: '未完成',
+    });
+    assert.ok(taskMdFile);
+    assert.equal(
+      m.state.children[0].children[0].data.titleRaw,
+      '[[docs/测试.md]] [[docs/测试.canvas]] #P0 @{2026-12-31} #后端'
+    );
+
+    // Deleting .md preserves .canvas; deleting .canvas restores clean task with all metadata
+    m.unlinkDeletedNote(
+      Object.assign(new TFile(), {
+        path: 'docs/测试.md',
+        name: '测试.md',
+        basename: '测试',
+        extension: 'md',
+      })
+    );
+    assert.equal(
+      m.state.children[0].children[0].data.titleRaw,
+      '测试 [[docs/测试.canvas]] #P0 @{2026-12-31} #后端'
+    );
+    m.unlinkDeletedNote(
+      Object.assign(new TFile(), {
+        path: 'docs/测试.canvas',
+        name: '测试.canvas',
+        basename: '测试',
+        extension: 'canvas',
+      })
+    );
+    assert.equal(m.state.children[0].children[0].data.titleRaw, '测试 #P0 @{2026-12-31} #后端');
+    m.app.vault.create = origCreate;
+  });
+});
+
+describe('companion files', () => {
+  const deleted = (path) =>
+    Object.assign(new TFile(), {
+      path,
+      name: path.split('/').pop(),
+      extension: path.split('.').pop(),
+    });
+  it('does not unlink short names resolved to a different project', async () => {
+    const m = await open(
+      sample
+        .replace('测试', '[[Plan]] [[Plan.canvas|导图]]')
+        .replace('甲', '[[Plan]] [[Plan.canvas|导图]]')
+    );
+    mockDetails(m, async () => {});
+    m.app.metadataCache.getFirstLinkpathDest = (path) =>
+      deleted('A/docs/' + (path === 'Plan' ? 'Plan.md' : path));
+    const raw = m.getAView().data;
+    m.unlinkDeletedNote(deleted('B/docs/Plan.canvas'));
+    m.unlinkDeletedNote(deleted('B/docs/Plan.md'));
+    assert.equal(m.getAView().data, raw);
+  });
+  it('keeps body references separate from the linked detail file', async () => {
+    const m = await open(
+      sample.replace('测试', '[[Details]]').replace('^abc', '\n\t- [[Reference]]')
+    );
+    mockDetails(m, async () => {});
+    for (const name of ['Details', 'Reference']) await m.app.vault.create(name + '.md', '');
+    const item = m.state.children[0].children[0];
+    assert.equal(getLinkedTaskNote(m, item)?.path, 'Details.md');
+    m.unlinkDeletedNote(deleted('docs/Reference.md'));
+    assert.equal(m.state.children[0].children[0].data.titleRaw, item.data.titleRaw);
+  });
+  it('retains a standalone canvas across link and unlink with metadata', async () => {
+    const m = await open(sample.replace('测试', '[[docs/图.canvas|方案]]'));
+    mockDetails(m, async () => {});
+    const item = m.state.children[0].children[0];
+    await createOrOpenTaskDetailNote({
+      stateManager: m,
+      boardModifiers: getBoardModifiers(m.getAView(), m),
+      item,
+      path: [0, 0],
+    });
+    const raw = () => m.state.children[0].children[0].data.titleRaw;
+    assert.match(raw(), /\[\[docs\/方案.md\]\] \[\[docs\/图.canvas\|方案\]\]/);
+    m.unlinkDeletedNote(deleted('docs/图.canvas'));
+    assert.match(raw(), /方案.md/);
+    assert.doesNotMatch(raw(), /canvas/);
+    assert.match(raw(), /#P1/);
+  });
+  it('reserves the project filename for the overview', async () => {
+    const m = await open(sample.replace('测试', 'Demo-ideas'));
+    m.file.basename = 'Demo';
+    mockDetails(m, async () => {});
+    const file = await createOrOpenTaskCanvas({
+      stateManager: m,
+      boardModifiers: getBoardModifiers(m.getAView(), m),
+      item: m.state.children[0].children[0],
+      path: [0, 0],
+    });
+    assert.equal(file.path, 'docs/Demo-ideas 2.canvas');
+  });
+  it('does not write on a no-op, malformed input or a concurrent canvas edit', async () => {
+    const m = await open();
+    m.file.basename = 'Demo';
+    mockDetails(m, async () => {});
+    const v = m.app.vault;
+    const f = await openOrSyncProjectIdeasCanvas({ stateManager: m });
+    const append = () => openOrSyncProjectIdeasCanvas({ stateManager: m, syncMissing: true });
+    let writes = 0;
+    v.read = async (file) => file.content;
+    v.process = async (file, fn) => {
+      file.content = fn(file.content);
+      writes++;
+    };
+    assert.equal(await append(), f);
+    assert.equal(writes, 0);
+    m.addProjectNote('New');
+    const old = f.content;
+    f.content = '{"nodes":{}}';
+    assert.equal(await append(), null);
+    f.content = old;
+    v.read = async (file) => {
+      const doc = JSON.parse(file.content);
+      doc.nodes[0].x = 77777;
+      file.content = JSON.stringify(doc);
+      return old;
+    };
+    assert.equal(await append(), null);
+    assert.equal(JSON.parse(f.content).nodes[0].x, 77777);
+    assert.equal(writes, 0);
   });
 });

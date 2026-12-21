@@ -28,7 +28,7 @@ Built as an actively maintained derivative of [`obsidian-kanban`](https://github
 ## Key Features
 
 - **100% Pure Markdown & Single-File Philosophy**
-  - One project = one clean `.md` file. No hidden database index, no noisy machine IDs, and 100% backward compatible with `obsidian-kanban` files (`kanban-plugin: board`).
+  - One project = one clean `.md` file. No hidden database index, no noisy machine IDs, using the Markdown format of `obsidian-kanban` files (`kanban-plugin: board`).
   - Disable the plugin at any time and your file stays a clean, readable Markdown checklist.
 - **Four Synchronized Views on the Same File**
   - **Board**: Modern card pills (priority, date range, semantic tags), quick-edit modal, drag-and-drop cards/columns, and automatic checkbox sync when moving tasks into or out of Done.
@@ -37,19 +37,26 @@ Built as an actively maintained derivative of [`obsidian-kanban`](https://github
   - **Lite Timeline**: Zero-bloat Day/Week Gantt-like timeline for dated tasks only — drag bars to shift dates, drag edges to resize start/due dates, with undated tasks tucked into a collapsible drawer so small chores are never forced onto a schedule.
 - **Project Notes View (`Notes`)**
   - Dedicated 5th tab in the top-left view switcher displaying a responsive multi-column card wall for technical memos, design decisions, and scratchpad ideas — stored cleanly in the same `.md` file under `***` → `## Notes` as plain bullets (excluded from task progress, swimlanes, table, and timeline).
-  - Supports inline editing, on-demand **Create detail note** into a sibling `notes/` folder (opens in a right split pane for long specs and images, auto-unlinks if deleted), one-click **Convert to Task**, and **Move cards to project notes** in any list menu.
+  - Supports inline editing, on-demand **Create detail note** into a unified sibling `docs/` folder (opens in a right split pane for long specs and images, auto-unlinks if deleted), **Native `.canvas` Whiteboards** (one-click blank per-note canvas or project-wide ideas canvas with rightward/downward layout & incremental sync), one-click **Convert to Task**, and **Move cards to project notes** in any list menu.
 - **Customizable Priority System**
   - Configure 1–8 custom priority levels globally or per-board in Settings — switch between one-click presets (`P0–P3`, `High/Medium/Low`, `高/中/低`) or define your own tag names, subtitles, order, and semantic theme-safe colors.
 - **Progress Overview & Instant Filtering**
   - Top toolbar displays completion progress (`Done / Total`, progress bar), due-soon (`≤ 2 days`) and overdue counters, live keyword search, priority filters, and multi-select tag filters.
 - **On-Demand Task Detail Notes (`.md`)**
-  - Keep lightweight chores as single lines; for complex tasks, click **Create detail note** to automatically create `<board-folder>/tasks/<task-name>.md`, link it losslessly back into the task (preserving `#P0`, `@{dates}`, `#tags`, and `^block-id`), and open it in a right split pane.
+  - Keep lightweight chores as single lines; for complex tasks, click **Create detail note** to automatically create `<board-folder>/docs/<task-name>.md`, link it losslessly back into the task (preserving `#P0`, `@{dates}`, `#tags`, and `^block-id`), and open it in a right split pane.
 - **Visual Archive Drawer**
   - View archived tasks, restore one or all tasks to any status list, or permanently delete/clear archive entries.
 - **Automatic English & Simplified Chinese UI**
   - Automatically follows your Obsidian language setting (Simplified Chinese for Chinese Obsidian; English for English and other locales).
 
 ---
+
+## Linked files and project canvases in 1.4.0
+
+- Tasks and notes can have a detail note and a blank canvas. Click the title to open the detail note first, or use the individual icons. Manage links from the task menu or note link button. Unlinking keeps the file.
+- New files go into `docs/` next to the board. Use `{board}/docs` for separate folders per board. A blank setting defaults to `docs/`. Previous folder preferences are ignored. Existing files stay in place. Resolve name collisions by linking the existing file or creating a numbered copy.
+- In Notes, create `<board>-ideas.canvas`, then use **Append new notes** to add new outline branches. Existing nodes, positions and edges stay intact. Choose whether to add or skip changed branches with matching titles. Edits and deletions do not automatically propagate to the canvas.
+- Open boards handle file deletions. Unresolved links can be repaired when you reopen a board. Wait for vault sync to finish before replacing a missing attachment.
 
 ## Working with boards in 1.3.2
 
@@ -194,6 +201,6 @@ This project is licensed under the **GNU General Public License v3.0 (GPL-3.0)**
   - Added structured `#P0`–`#P3` priority & `@{start..due}` date-range parser/serializer with round-trip safety tests;
   - Added unified toolbar with project progress bar, urgency badges, and priority/tag filters;
   - Added compact 2D Priority Swimlane matrix (`SwimlaneBoard`), inline-editable Table view (`KanbanExtendedTableView`), and zero-dependency interactive Lite Timeline (`TimelineView`);
-  - Added on-demand task detail `.md` note creation into sibling `tasks/` folder and visual Archive Drawer (`ArchiveModal`);
+  - Added on-demand task detail `.md` note creation into sibling `docs/` folder and visual Archive Drawer (`ArchiveModal`);
   - Added automatic English & Simplified Chinese UI localization;
   - Slimmed codebase & bundle size by ~47% (removed legacy read-only table, `obsidian-dataview`, `choices.js`, `rrule`, duplicate `moment`, and unused locales).

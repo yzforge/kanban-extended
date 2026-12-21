@@ -482,11 +482,23 @@ export default class KanbanPlugin extends Plugin {
     );
 
     this.registerEvent(
-      app.vault.on('delete', (file) => {
-        if (file instanceof TFile && file.extension === 'md') {
+      this.app.vault.on('delete', (file) => {
+        const deletedFiles: TFile[] = [];
+        const collectDeleted = (node: unknown) => {
+          if (node instanceof TFile) {
+            if (node.extension === 'md' || node.extension === 'canvas') {
+              deletedFiles.push(node);
+            }
+          } else if (node instanceof TFolder && Array.isArray(node.children)) {
+            node.children.forEach(collectDeleted);
+          }
+        };
+        collectDeleted(file);
+        if (!deletedFiles.length) return;
+        for (const deleted of deletedFiles) {
           this.stateManagers.forEach((manager) => {
-            if (manager.file.path !== file.path) {
-              manager.unlinkDeletedNote(file);
+            if (manager.file.path !== deleted.path) {
+              manager.unlinkDeletedNote(deleted);
             }
           });
         }

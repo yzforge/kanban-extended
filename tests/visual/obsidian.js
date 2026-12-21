@@ -6,7 +6,43 @@ export const getLanguage = () => document.documentElement.lang;
 export const normalizePath = (path) => path;
 export const Platform = { isDesktop: true, isMacOS: true };
 export class PluginSettingTab {}
-export class Modal {}
+export class Modal {
+  constructor() {
+    this.el = document.createElement('dialog');
+    this.titleEl = {
+      setText: (t) => {
+        this.el.textContent = t;
+      },
+    };
+    const add = (tag, opts = {}) => {
+      const el = document.createElement(tag);
+      el.textContent = opts.text || '';
+      this.el.append(el);
+      return el;
+    };
+    this.contentEl = { createEl: add, createDiv: () => ({ createEl: add }) };
+  }
+  open() {
+    document.body.append(this.el);
+    this.el.showModal();
+  }
+  close() {
+    this.el.remove();
+    this.onClose?.();
+  }
+}
+export class FuzzySuggestModal extends Modal {
+  setPlaceholder() {}
+  open() {
+    for (const file of this.getItems()) {
+      this.contentEl.createEl('button', { text: this.getItemText(file) }).onclick = () => {
+        this.onChooseItem(file);
+        this.close();
+      };
+    }
+    super.open();
+  }
+}
 export class TextFileView {}
 export class MarkdownView {}
 export class TFile {}

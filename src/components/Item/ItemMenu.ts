@@ -4,7 +4,13 @@ import { Dispatch, StateUpdater, useCallback } from 'preact/hooks';
 import { StateManager } from 'src/StateManager';
 import { Path } from 'src/dnd/types';
 import { moveEntity } from 'src/dnd/util/data';
-import { createOrOpenTaskDetailNote, getLinkedTaskNote } from 'src/helpers/taskNoteService';
+import {
+  createOrOpenTaskCanvas,
+  createOrOpenTaskDetailNote,
+  getLinkedProjectCanvas,
+  getLinkedTaskNote,
+  showAttachments,
+} from 'src/helpers/taskNoteService';
 import { bi, t } from 'src/lang/helpers';
 
 import { BoardModifiers } from '../../helpers/boardModifiers';
@@ -61,10 +67,13 @@ export function useItemMenu({
       menu.addItem((i) => {
         i.setIcon('lucide-sticky-note')
           .setTitle(bi('转为项目便签', 'Move to project notes'))
-          .onClick(() => { stateManager.moveTaskToNotes(item); });
+          .onClick(() => {
+            stateManager.moveTaskToNotes(item);
+          });
       });
 
       const linkedNote = getLinkedTaskNote(stateManager, item);
+      const linkedCanvas = getLinkedProjectCanvas(stateManager, item.data.titleRaw);
       const laneTitle = stateManager.state?.children?.[path[0]]?.data.title;
 
       menu
@@ -84,6 +93,33 @@ export function useItemMenu({
                 laneTitle,
               });
             });
+        })
+        .addItem((i) => {
+          i.setIcon('lucide-workflow')
+            .setTitle(
+              linkedCanvas
+                ? bi('打开白板导图 (.canvas)', 'Open canvas (.canvas)')
+                : bi('创建白板导图 (.canvas)', 'Create canvas (.canvas)')
+            )
+            .onClick(async () => {
+              await createOrOpenTaskCanvas({
+                stateManager,
+                boardModifiers,
+                item,
+                path,
+                laneTitle,
+              });
+            });
+        })
+        .addItem((i) => {
+          i.setIcon('lucide-folder-open')
+            .setTitle(bi('管理关联文件', 'Manage linked files'))
+            .onClick((event) =>
+              showAttachments(
+                { stateManager, boardModifiers, item, path, laneTitle },
+                event as MouseEvent
+              )
+            );
         })
         .addItem((i) => {
           i.setIcon('lucide-link')

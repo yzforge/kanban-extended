@@ -13,21 +13,6 @@ export interface SelectChoice {
   label: string;
 }
 
-export function getFolderChoices(app: App): SelectChoice[] {
-  const folderList: SelectChoice[] = [];
-
-  Vault.recurseChildren(app.vault.getRoot(), (f) => {
-    if (f instanceof TFolder) {
-      folderList.push({
-        value: f.path,
-        label: f.path,
-      });
-    }
-  });
-
-  return folderList.sort((a, b) => a.label.localeCompare(b.label, 'zh-CN'));
-}
-
 export function getTemplateChoices(app: App, folderStr?: string): SelectChoice[] {
   const fileList: SelectChoice[] = [];
 
@@ -53,7 +38,6 @@ export function getListOptions(app: App) {
   const { templateFolder, templatesEnabled, templaterPlugin } = getTemplatePlugins(app);
 
   const templateFiles = getTemplateChoices(app, templateFolder);
-  const vaultFolders = getFolderChoices(app);
 
   let templateWarning = '';
 
@@ -63,7 +47,6 @@ export function getListOptions(app: App) {
 
   return {
     templateFiles,
-    vaultFolders,
     templateWarning,
   };
 }

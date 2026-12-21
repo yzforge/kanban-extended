@@ -149,7 +149,7 @@ kanban-plugin: board
 
 ```bash
 npm run setup
-npm test          # Run unit tests
+npm test          # Run unit and headless UI tests
 npm run typecheck # Run TypeScript check
 npm run build     # Build production main.js & styles.css
 ```
@@ -162,6 +162,14 @@ OBSIDIAN_PLUGIN_DIR="/path/to/vault/.obsidian/plugins/kanban-extended" npm run b
 
 Select the exact Node version in `.nvmrc` with the bundled npm listed in `package.json`.
 The project uses `npm ci` with the committed lockfile. Change dependencies deliberately and review the lockfile diff.
+
+### Headless UI checks
+
+Run `npm run test:visual` for the browser suite or `npm run test:unit` for unit tests alone. The browser suite runs automatically during `npm test`, `npm run build` and the release pipeline. Releases stop on test failure. Saving a file in watch mode does not start a browser or publish a build.
+
+The first run downloads the pinned Chromium headless shell. One worker runs offline pages with disposable contexts. See `visual-results/report/index.html` for the latest report and `visual-results/runs/` for screenshots and failure traces. The next run replaces them. GitHub Actions runs on main pushes and pull requests and retains reports for seven days.
+
+The [synthetic board](tests/visual/sample.md) exercises real views, styles, drag handlers and Markdown round trips. Tests cover five views at three viewport sizes, layout assertions and a same-run pixel comparison after changing views. There is no cross-platform screenshot baseline. Host editors, menus, theme variables and storage are simulated. Native hotkey conflicts, custom themes and vault sync require separate validation.
 
 ### Maintainer release
 

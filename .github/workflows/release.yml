@@ -36,6 +36,15 @@ jobs:
       - name: Clean install, test and verify all three release digests
         run: node scripts/toolchain.mjs node scripts/build-release.mjs --verify
 
+      - name: Save visual diagnostics on verification failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kanban-release-diagnostics
+          path: visual-results/report/
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Attest build provenance
         uses: actions/attest-build-provenance@v2
         with:

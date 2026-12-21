@@ -145,7 +145,7 @@ kanban-plugin: board
 
 ```bash
 npm run setup
-npm test          # 运行单元测试
+npm test          # 运行单元测试及后台界面测试
 npm run typecheck # 运行 TypeScript 类型检查
 npm run build     # 构建生产产物 main.js 与 styles.css
 ```
@@ -157,6 +157,14 @@ OBSIDIAN_PLUGIN_DIR="/path/to/vault/.obsidian/plugins/kanban-extended" npm run b
 ```
 
 请使用 `.nvmrc` 指定的 Node 和 `package.json` 指定的配套 npm。项目通过 `npm ci` 按锁文件安装依赖。升级依赖时请单独核对锁文件差异。
+
+### 后台界面测试
+
+`npm run test:visual` 单独检查界面，`npm run test:unit` 只跑单元测试。`npm test`、`npm run build` 和正式发布均自动执行界面检查。发布脚本只运行一次界面测试，失败即中止。开发时保存文件不会启动测试或发布。
+
+首次运行需联网下载匹配锁文件的 Chromium 无头内核。测试只使用一个工作进程，页面离线运行。报告在 `visual-results/report/index.html`，截图在 `visual-results/runs/`，失败时还保留操作轨迹。下次运行会替换上次结果。推送到 main 或创建、更新 PR 会触发 GitHub Actions，测试报告保留 7 天。
+
+使用虚构的 [Markdown 看板](tests/visual/sample.md) 测试真实组件、样式、拖放和序列化。三种窗口尺寸覆盖五个视图，检查交互、布局及同次运行中来回切换视图后的看板像素一致性。没有跨系统的像素基准。Obsidian 的编辑器、菜单、主题变量和磁盘存储由测试环境模拟，无法验证原生快捷键冲突、第三方主题或真实文件同步。
 
 ### 维护者发布
 

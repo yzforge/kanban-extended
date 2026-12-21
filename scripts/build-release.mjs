@@ -8,7 +8,7 @@ checkVersions(version);
 const run = (cmd, ...args) => execFileSync(cmd, args, { stdio: 'inherit' });
 run('npm', 'run', 'setup');
 run('npm', 'test');
-for (const task of ['typecheck', 'lint', 'build']) run('npm', 'run', task);
+for (const task of ['typecheck', 'lint', 'build:plugin']) run('npm', 'run', task);
 run(process.execPath, '--check', 'main.js');
 run(process.execPath, 'scripts/check-release.mjs');
 const output = digests();

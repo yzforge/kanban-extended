@@ -1,0 +1,96 @@
+/* Minimal host styles. The board, tabs, cards and responsive rules come from src/styles.less. */
+:root {
+  --background-primary: #fff;
+  --background-primary-alt: #fafafa;
+  --background-secondary: #f6f6f6;
+  --background-modifier-border: #dedede;
+  --background-modifier-border-hover: #aaa;
+  --text-normal: #222;
+  --text-muted: #555;
+  --text-faint: #888;
+  --mono-rgb-100: 0, 0, 0;
+  --interactive-accent: #805adc;
+  --interactive-accent-hover: #946eee;
+  --interactive-accent-rgb: 128, 90, 220;
+  --interactive-accent-hsl: 258, 65%, 61%;
+  --text-on-accent: white;
+  --text-accent: var(--interactive-accent);
+  --color-blue-rgb: 20, 110, 230;
+  --color-red-rgb: 231, 58, 69;
+  --color-green-rgb: 12, 165, 85;
+  --color-orange-rgb: 230, 123, 0;
+  --color-purple-rgb: 147, 97, 229;
+  --color-red: rgb(var(--color-red-rgb));
+  --color-blue: rgb(var(--color-blue-rgb));
+  --color-orange: rgb(var(--color-orange-rgb));
+  --color-green: rgb(var(--color-green-rgb));
+  --color-purple: rgb(var(--color-purple-rgb));
+  --text-error: var(--color-red);
+  --background-modifier-error-rgb: var(--color-red-rgb);
+  --tag-color: var(--text-accent);
+  --tag-background: rgba(var(--interactive-accent-rgb), 0.1);
+  --font-ui-small: 13px;
+  --line-height-tight: 1.3;
+  --size-4-1: 4px;
+  --size-4-2: 8px;
+}
+.theme-dark {
+  color-scheme: dark;
+  --background-primary: #1e1e1e;
+  --background-primary-alt: #252525;
+  --background-secondary: #272727;
+  --background-modifier-border: #414141;
+  --text-normal: #eee;
+  --text-muted: #b7b7b7;
+  --text-faint: #999;
+  --mono-rgb-100: 255, 255, 255;
+  --interactive-accent: #a282ff;
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body,
+.workspace-leaf-content,
+.view-content {
+  margin: 0;
+  height: 100%;
+}
+body {
+  --background-modifier-hover: rgba(var(--mono-rgb-100), 0.07);
+  font:
+    15px/1.5 system-ui,
+    sans-serif;
+  color: var(--text-normal);
+  background: var(--background-primary);
+}
+button,
+select,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  background: var(--background-primary);
+}
+button {
+  padding: 4px 9px;
+}
+button.mod-cta {
+  background: var(--interactive-accent);
+  color: white;
+}
+svg.svg-icon {
+  width: 16px;
+  height: 16px;
+}
+#notice:not(:empty) {
+  position: fixed;
+  bottom: 12px;
+  right: 12px;
+  background: var(--text-normal);
+  color: var(--background-primary);
+  padding: 6px 12px;
+  pointer-events: none;
+}

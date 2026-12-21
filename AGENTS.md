@@ -28,3 +28,14 @@ publish on ordinary saves, builds, test runs, or documentation-only edits.
    a successful release, retry verification and installation with
    `npm run release:install` at the tagged commit. Never overwrite a published
    tag or issue another version merely to retry installation.
+
+## Visual test routine
+
+- After UI changes run `npm run test:visual` or the full test/build pipeline that includes it.
+  Use the pinned toolchain. Use one offline browser worker. Never auto-open reports.
+- Use synthetic data in `tests/visual/`. Never launch a desktop app, connect to a running
+  browser or use a real vault to perform automated UI checks. If a host-only check is needed,
+  report the limitation and ask before interacting with the user's desktop.
+- Review `visual-results/report/index.html` or the PNGs under `visual-results/runs/`.
+  Extend the scenarios for changed workflows. Do not commit generated reports or traces.
+- Test infrastructure changes alone do not require a plugin version, installation or release.

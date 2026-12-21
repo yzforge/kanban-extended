@@ -41,7 +41,7 @@ function limitArchive(board: Board, limit: number | undefined): Board {
 
 export class StateManager {
   // History is shared only by panes of this file. Board mutations use structural sharing.
-  private history: Board[] = [];
+  private history: Array<{ board: Board; insertedLane?: number }> = [];
   private loading = 0;
   private revision = 0;
   undoVersion = 0;
@@ -59,7 +59,17 @@ export class StateManager {
     if (!this.canUndo || version !== this.undoVersion) return;
     const previous = this.history.pop();
     this.undoVersion++;
-    this.setState(previous, true, false);
+    if (!this.setState(previous.board, true, false)) return;
+    // Each pane can have a different collapse map. Remove the inserted slot in
+    // each live pane instead of copying the saving pane's flags to all of them.
+    const index = previous.insertedLane;
+    if (index !== undefined) {
+      this.getAView()?.setViewState('list-collapse', undefined, (flags = []) => {
+        const next = flags.slice();
+        next.splice(index, 1);
+        return next;
+      });
+    }
   }
 
   findTask(id: string) {
@@ -212,7 +222,11 @@ export class StateManager {
     }
   }
 
-  setState(state: Board | ((board: Board) => Board), shouldSave = true, remember = true): boolean {
+  setState(
+    state: Board | ((board: Board) => Board),
+    shouldSave = true,
+    remember: boolean | { insertedLane: number } = true
+  ): boolean {
     if (shouldSave && (this.loading || this.hasError())) {
       new Notice(
         bi('看板正在重新载入或存在错误，请稍后重试', 'Board reloading or invalid. Try again.')
@@ -257,8 +271,11 @@ export class StateManager {
 
       if (shouldSave) {
         this.saveToDisk();
-        if (remember && previous && oldSettings === newSettings) {
-          this.history.push(previous);
+        // Inserting a lane also shifts list-collapse. It is one board edit,
+        // while unrelated settings changes still invalidate old snapshots.
+        const insertedLane = typeof remember === 'object' ? remember.insertedLane : undefined;
+        if (remember && previous && (oldSettings === newSettings || insertedLane !== undefined)) {
+          this.history.push({ board: previous, insertedLane });
           if (this.history.length > 30) this.history.shift();
           this.undoVersion++;
         } else if (remember) {

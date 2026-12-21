@@ -551,6 +551,7 @@ export const Kanban = ({ view, stateManager }: KanbanProps) => {
                 )}
               {taskModalRequest && boardData.children.length > 0 && (
                 <TaskEditModal
+                  todayIso={today}
                   request={taskModalRequest}
                   boardData={boardData}
                   stateManager={stateManager}

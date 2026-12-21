@@ -114,18 +114,25 @@ export function getBoardModifiers(view: KanbanView, stateManager: StateManager):
       if (!lane.data.title.trim() || index < 0 || index > stateManager.state.children.length) {
         return false;
       }
-      return stateManager.setState((boardData) => {
-        const op = (previous: boolean[] = []) => {
-          const next = [...previous];
-          next.splice(index, 0, false);
-          return next;
-        };
-        const collapse = op(view.getViewState('list-collapse'));
-        view.setViewState('list-collapse', undefined, op);
-        return update<Board>(insertEntity(boardData, path, [lane]), {
-          data: { settings: { 'list-collapse': { $set: collapse } } },
-        });
-      });
+      const insertFlag = (flags: boolean[] = []) => {
+        // Trailing expanded lanes may not have a stored flag.
+        if (index > flags.length) return flags;
+        const next = flags.slice();
+        next.splice(index, 0, false);
+        return next;
+      };
+      const saved = stateManager.setState(
+        (boardData) => {
+          const collapse = insertFlag(view.getViewState('list-collapse'));
+          return update<Board>(insertEntity(boardData, path, [lane]), {
+            data: { settings: { 'list-collapse': { $set: collapse } } },
+          });
+        },
+        true,
+        { insertedLane: index }
+      );
+      if (saved) view.setViewState('list-collapse', undefined, insertFlag);
+      return saved;
     },
 
     updateLane: (path: Path, lane: Lane) => {

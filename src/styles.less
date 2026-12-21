@@ -2249,6 +2249,49 @@ button.kp-preset-btn {
   }
 }
 
+.kp-date-presets {
+  .kp-quick-tags-label {
+    color: var(--text-muted);
+    font-size: 12px;
+  }
+
+  button.kp-preset-btn[aria-pressed] {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding-inline: 14px;
+    min-height: 28px;
+    font-size: 12px;
+    font-weight: 500;
+
+    &[aria-pressed='true'] {
+      // Trade 14px of padding for the check and gap to keep adjacent buttons still.
+      padding-inline: 6px 8px;
+      gap: 2px;
+      color: white;
+      background-color: var(--interactive-accent);
+      background-color: color-mix(in srgb, var(--interactive-accent) 78%, black);
+      border-color: var(--interactive-accent);
+
+      .kanban-plugin__icon {
+        display: flex;
+        width: 12px;
+      }
+
+      svg {
+        width: 12px;
+        height: 12px;
+        stroke-width: 3;
+      }
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--interactive-accent);
+      outline-offset: 2px;
+    }
+  }
+}
+
 .kp-segmented-group,
 .kp-priority-selector {
   display: flex;

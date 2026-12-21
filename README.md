@@ -51,7 +51,10 @@ Built as an actively maintained derivative of [`obsidian-kanban`](https://github
 
 ---
 
-## Working with boards in 1.3.1
+## Working with boards in 1.3.2
+
+- Adding a list takes one undo step. Undo restores folded lists in each pane and keeps earlier edits available to undo.
+- The task dialog highlights the matching due date shortcut with a check mark. Changing, clearing or swapping dates updates the selection.
 
 - In Notes, press Enter to save or Shift + Enter to insert a line break. Confirming an IME candidate does not save the note.
 - Expand a card's description to read the lines below its title. Use Edit task to change them. Creating a default detail note copies the description once. The two copies can then be edited independently. Existing files and custom templates are left alone.

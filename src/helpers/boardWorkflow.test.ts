@@ -504,6 +504,52 @@ describe('Large boards, split panes and Markdown', () => {
       assert.equal(reloaded.state.data.notes.length, 3);
     });
   }
+  it('undoes list insertion and an earlier edit in order, preserving each pane’s folded lists', async () => {
+    const m = await open();
+    const view = m.getAView();
+    const other = { ...view };
+    m.viewSet.add(other);
+    const folds = new Map([[view, [false, true]], [other, [true, false]]]);
+    for (const pane of m.viewSet) {
+      pane.getViewState = () => folds.get(pane);
+      pane.setViewState = (key, value, op) => {
+        assert.equal(key, 'list-collapse');
+        if (op) for (const v of m.viewSet) folds.set(v, op(folds.get(v)));
+        else folds.set(pane, value);
+      };
+    }
+    const initial = m.state;
+    m.addProjectNote('Before insert');
+    const before = view.data;
+    const stale = m.undoVersion;
+    const mod = getBoardModifiers(view, m);
+    const draft = { ...m.state.children[0], children: [], id: 'new', data: { title: 'Review' } };
+    assert.ok(mod.insertLane([1], draft));
+    assert.equal(m.canUndo, true);
+    assert.deepEqual(folds.get(view), [false, false, true]);
+    assert.deepEqual(folds.get(other), [true, false, false]);
+    m.undo(stale);
+    assert.equal(m.state.children.length, 3);
+    m.undo();
+    assert.equal(view.data, before);
+    assert.equal(other.data, before);
+    assert.deepEqual(folds.get(view), [false, true]);
+    assert.deepEqual(folds.get(other), [true, false]);
+    assert.equal(m.canUndo, true);
+    m.undo();
+    assert.deepEqual(m.state, initial);
+    assert.equal(m.canUndo, false);
+  });
+
+  it('still clears history for actual board setting changes', async () => {
+    const m = await open();
+    m.addProjectNote('Before settings');
+    assert.equal(m.canUndo, true);
+    const { data } = m.state;
+    m.setState({ ...m.state, data: { ...data, settings: { ...data.settings, 'lane-width': 350 } } });
+    assert.equal(m.canUndo, false);
+  });
+
   it('rejects blank columns and inserts a named column without modifying its neighbours', async () => {
     const m = await open();
     const view = m.getAView();

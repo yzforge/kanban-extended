@@ -9,7 +9,6 @@ import {
   findCompletedLaneIndex,
   findReopenLaneIndex,
   getDefaultPresetTags,
-  getLocalTodayIso,
   getSemanticTagTone,
   isCompletedLane,
   mergeBoardAndPresetTags,
@@ -29,6 +28,7 @@ import { collectBoardTagCounts } from '../helpers';
 import { Board } from '../types';
 
 export interface TaskEditModalProps {
+  todayIso: string;
   request: TaskModalRequest;
   boardData: Board;
   stateManager: StateManager;
@@ -37,6 +37,7 @@ export interface TaskEditModalProps {
 }
 
 export const TaskEditModal = memo(function TaskEditModal({
+  todayIso,
   request,
   boardData,
   stateManager,
@@ -294,7 +295,12 @@ export const TaskEditModal = memo(function TaskEditModal({
     return () => activeWindow.removeEventListener('keydown', onKeyDown, true);
   }, [onClose]);
 
-  const todayIso = useMemo(() => getLocalTodayIso(), []);
+  const duePresets = [
+    { date: todayIso, label: bi('今天', 'Today') },
+    { date: addIsoDays(todayIso, 1), label: bi('明天', 'Tomorrow') },
+    { date: addIsoDays(todayIso, 3), label: bi('3天后', '+3 days') },
+    { date: addIsoDays(todayIso, 7), label: bi('1周后', '+1 week') },
+  ];
   const selectedTagLowerSet = useMemo(
     () => new Set(selectedTags.map((t) => t.toLocaleLowerCase())),
     [selectedTags]
@@ -608,36 +614,24 @@ export const TaskEditModal = memo(function TaskEditModal({
             </div>
           </div>
 
-          <div className="kp-date-presets">
-            <span className="kp-quick-tags-label">{bi('快捷截止日:', 'Quick due:')}</span>
-            <button
-              type="button"
-              className="kp-preset-btn"
-              onClick={() => setDueDateStr(todayIso)}
-            >
-              {bi('今天', 'Today')}
-            </button>
-            <button
-              type="button"
-              className="kp-preset-btn"
-              onClick={() => setDueDateStr(addIsoDays(todayIso, 1))}
-            >
-              {bi('明天', 'Tomorrow')}
-            </button>
-            <button
-              type="button"
-              className="kp-preset-btn"
-              onClick={() => setDueDateStr(addIsoDays(todayIso, 3))}
-            >
-              {bi('3天后', '+3 days')}
-            </button>
-            <button
-              type="button"
-              className="kp-preset-btn"
-              onClick={() => setDueDateStr(addIsoDays(todayIso, 7))}
-            >
-              {bi('1周后', '+1 week')}
-            </button>
+          <div className="kp-date-presets" role="group" aria-label={bi('快捷截止日', 'Quick due date')}>
+            <span className="kp-quick-tags-label">{bi('快捷截止日', 'Quick due')}</span>
+            {duePresets.map(({ date, label }) => (
+              <button
+                key={date}
+                type="button"
+                className="kp-preset-btn"
+                aria-pressed={dueDateStr === date}
+                title={date}
+                onClick={() => {
+                  setDueDateStr(date);
+                  setErrorMsg('');
+                }}
+              >
+                {dueDateStr === date && <Icon name="lucide-check" />}
+                {label}
+              </button>
+            ))}
             {isDateInverted && (
               <button
                 type="button"

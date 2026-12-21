@@ -240,3 +240,75 @@ test('board pixels survive a round trip through other views', async ({ page }, i
   }
   expect(before.equals(after), 'Board layout changed after switching tabs').toBe(true);
 });
+
+test('undo list insertion, then undo the previous task edit', async ({ page }) => {
+  await openBoard(page);
+  await lane(page, '进行中').locator('.kanban-plugin__lane-collapse').click();
+  const folded = page.locator('.collapse-horizontal');
+  await expect(folded).toContainText('进行中');
+  await card(page, '整理需求').getByRole('checkbox').check();
+  await expect(lane(page, '已完成')).toContainText('整理需求');
+  await lane(page, '待办')
+    .locator('.kanban-plugin__lane-header-wrapper')
+    .getByRole('button', { name: '更多操作' })
+    .click();
+  await page.getByText('在右侧插入列').click();
+  const field = page.getByPlaceholder('输入列名称');
+  await field.fill('初审');
+  await field.press('Enter');
+  await expect(lane(page, '初审')).toBeVisible();
+  await expect(folded).toContainText('进行中');
+  await page.locator('.kp-undo button').click();
+  await expect(lane(page, '初审')).toHaveCount(0);
+  await expect(folded).toContainText('进行中');
+  await expect(lane(page, '已完成')).toContainText('整理需求');
+  await page.locator('.kp-undo button').click();
+  await expect(lane(page, '待办')).toContainText('整理需求');
+  expect(await source(page)).not.toContain('## 初审');
+});
+
+test('quick due selection follows edits, clear, swap and reopen', async ({ page }, info) => {
+  await openBoard(page);
+  const edit = () => card(page, '整理需求').locator('.kanban-plugin__item-markdown').dblclick();
+  await edit();
+  const presets = page.locator('.kp-date-presets');
+  const selected = presets.locator('button[aria-pressed=true]');
+  const due = page.locator('#kp-due-date-input');
+  const assertHighlight = async () => {
+    const inactive = presets.locator('button[aria-pressed=false]').first();
+    const background = await inactive.evaluate((button) => getComputedStyle(button).backgroundColor);
+    await expect(selected).not.toHaveCSS('background-color', background);
+    await expect(selected.locator('svg')).toBeVisible();
+  };
+  await expect(selected).toHaveText('明天');
+  for (const [name, iso] of [
+    ['今天', '2026-12-20'],
+    ['明天', '2026-12-21'],
+    ['3天后', '2026-12-23'],
+    ['1周后', '2026-12-27'],
+  ]) {
+    await presets.getByRole('button', { name, exact: true }).click();
+    await expect(selected).toHaveText(name);
+    await expect(due).toHaveValue(iso);
+    await expect(selected.locator('svg')).toBeVisible();
+  }
+  await assertHighlight();
+  await capture(page, info, 'quick-due');
+  await due.fill('2026-12-28');
+  await expect(selected).toHaveCount(0);
+  await due.fill('2026-12-21');
+  await expect(selected).toHaveText('明天');
+  await page.getByLabel('清除截止日期').click();
+  await expect(selected).toHaveCount(0);
+  await page.locator('#kp-start-date-input').fill('2026-12-23');
+  await presets.getByText('今天').click();
+  await presets.getByText('交换起止日期').click();
+  await expect(selected).toHaveText('3天后');
+  await page.getByText('保存更改', { exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await openBoard(page, { markdown: await source(page), theme: 'dark' });
+  await edit();
+  await expect(selected).toHaveText('3天后');
+  await assertHighlight();
+  await capture(page, info, 'quick-due-dark');
+});

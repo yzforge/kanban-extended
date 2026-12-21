@@ -15,7 +15,8 @@ concurrency:
 
 jobs:
   headless:
-    runs-on: ubuntu-latest
+    # Keep the runner aligned with the pinned Playwright headless shell.
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4

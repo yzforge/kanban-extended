@@ -444,32 +444,66 @@ test('notes view creates per-note and project canvases with direction and increm
   await capture(page, info, 'board-linked-clean');
 });
 
-test('attachment actions stay visible and off long titles on narrow boards and swimlanes', async ({
+test('hover keeps titles stable, swimlane linked cards stay compact, and note footers stay single-row', async ({
   page,
 }, info) => {
   const title = '整理需求并检查所有用户反馈的关键内容';
-  await page.setViewportSize({ width: 1024, height: 660 });
+  await page.setViewportSize({ width: 1280, height: 720 });
   await openBoard(page, { markdown: sample.replace('整理需求', title) });
   const boardCard = card(page, title);
   await boardCard.hover();
   await boardCard.getByRole('button', { name: '创建任务详情文档 (.md)' }).click();
+  await boardCard.hover();
+  await boardCard.getByRole('button', { name: '创建白板导图 (.canvas)' }).click();
+
   for (const [name, selector, actions] of [
     ['看板', '.kanban-plugin__item-wrapper', '.kanban-plugin__item-postfix-button-wrapper'],
     ['泳道', '.kp-swimlane-card', '.kp-swimlane-card-actions'],
   ]) {
     await tab(page, name).click();
     const c = page.locator(selector).filter({ hasText: title }).first();
+    await page.mouse.move(1, 1);
+    const beforeCard = await c.boundingBox();
+    const beforeText = await c.locator('.kanban-plugin__item-markdown').boundingBox();
     await c.hover();
     const toolbar = c.locator(actions);
     await expect(toolbar.locator('button:visible')).toHaveCount(4);
-    const text = await c.locator('.kanban-plugin__item-markdown').boundingBox();
-    const bar = await toolbar.boundingBox();
-    expect(text.x + text.width).toBeLessThanOrEqual(bar.x + 1);
+    const afterCard = await c.boundingBox();
+    const afterText = await c.locator('.kanban-plugin__item-markdown').boundingBox();
+    // Hovering must not cause title text to wrap/jump or card height to shift
+    expect(Math.abs(afterText.height - beforeText.height)).toBeLessThanOrEqual(1);
+    expect(Math.abs(afterCard.height - beforeCard.height)).toBeLessThanOrEqual(1);
     await capture(page, info, name === '看板' ? 'hoverBoard' : 'hoverSwim');
-    if (name === '泳道') await c.getByRole('button', { name: '创建白板导图 (.canvas)' }).click();
     await c.locator('.kanban-plugin__item-markdown').click();
     expect(await page.evaluate(() => window.openedFiles.at(-1).path)).toBe('docs/' + title + '.md');
   }
+
+  // Linked swimlane card with both .md + .canvas must keep the exact same height as before linking
+  await tab(page, '泳道').click();
+  await page.mouse.move(1, 1);
+  const protoSwim = page.locator('.kp-swimlane-card').filter({ hasText: '绘制原型' }).first();
+  const beforeLinkBox = await protoSwim.boundingBox();
+  await protoSwim.hover();
+  await protoSwim.getByRole('button', { name: '创建任务详情文档 (.md)' }).click();
+  await protoSwim.hover();
+  await protoSwim.getByRole('button', { name: '创建白板导图 (.canvas)' }).click();
+  await page.mouse.move(1, 1);
+  const afterLinkBox = await protoSwim.boundingBox();
+  expect(Math.abs(afterLinkBox.height - beforeLinkBox.height)).toBeLessThanOrEqual(1);
+  await capture(page, info, 'swimlane-compact-linked');
+
+  // Note card footer stays on one crisp horizontal row even when both detail note & canvas are linked
+  await tab(page, '便签').click();
+  const firstNote = page.locator('.kp-note-card').first();
+  await firstNote.getByLabel('创建便签详情文档（适合写长文/贴图）').click();
+  await firstNote.getByLabel('创建白板导图（.canvas）').click();
+  const convertBtn = firstNote.locator('.kp-note-convert-btn');
+  const lastIconBtn = firstNote.locator('.kp-note-icon-actions button').last();
+  const convertBox = await convertBtn.boundingBox();
+  const lastIconBox = await lastIconBtn.boundingBox();
+  expect(Math.abs(convertBox.y - lastIconBox.y)).toBeLessThanOrEqual(6);
+  await capture(page, info, 'notes-single-row-footer');
+
   await tab(page, '表格').click();
   const row = page.locator('.kp-table-row').filter({ hasText: title });
   await row.getByLabel('打开白板导图').click();

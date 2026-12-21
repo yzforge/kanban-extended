@@ -246,6 +246,8 @@ const SwimlaneCard = memo(function SwimlaneCard({
           'is-dragging': isDragging,
           'is-drop-before': dropPosition === 'before',
           'is-drop-after': dropPosition === 'after',
+          'kp-has-one-indicator': indicatorCount === 1,
+          'kp-has-two-indicators': indicatorCount === 2,
         },
       ])}
       // eslint-disable-next-line react/no-unknown-property -- Preact uses native onDblClick event prop
@@ -253,15 +255,7 @@ const SwimlaneCard = memo(function SwimlaneCard({
       onContextMenu={onContextMenu}
       onPointerDown={onPointerDown as any}
     >
-      <div
-        className={classcat([
-          'kp-swimlane-card-top',
-          {
-            'kp-has-one-indicator': indicatorCount === 1,
-            'kp-has-two-indicators': indicatorCount === 2,
-          },
-        ])}
-      >
+      <div className="kp-swimlane-card-top">
         <ItemCheckbox
           boardModifiers={boardModifiers}
           item={item}
@@ -312,65 +306,6 @@ const SwimlaneCard = memo(function SwimlaneCard({
             </button>
           )}
         </div>
-        <div
-          className={classcat([
-            'kp-swimlane-card-actions',
-            { 'has-linked-indicators': indicatorCount > 0 },
-          ])}
-        >
-          <button
-            type="button"
-            className={classcat([
-              'kp-card-action-btn clickable-icon',
-              { 'is-linked': hasLinkedNote, 'is-linked-indicator': hasLinkedNote },
-            ])}
-            aria-label={
-              hasLinkedNote
-                ? bi('打开任务详情文档', 'Open task detail note')
-                : bi('创建任务详情文档 (.md)', 'Create task detail note (.md)')
-            }
-            onClick={onCreateOrOpenNote as any}
-          >
-            <Icon name={hasLinkedNote ? 'lucide-file-text' : 'lucide-file-plus-2'} />
-          </button>
-          <button
-            type="button"
-            className={classcat([
-              'kp-card-action-btn is-canvas clickable-icon',
-              { 'is-linked': hasLinkedCanvas, 'is-linked-indicator': hasLinkedCanvas },
-            ])}
-            aria-label={
-              hasLinkedCanvas
-                ? bi('打开白板导图', 'Open canvas')
-                : bi('创建白板导图 (.canvas)', 'Create canvas (.canvas)')
-            }
-            onClick={onCreateOrOpenCanvas as any}
-          >
-            <Icon name="lucide-workflow" />
-          </button>
-          <button
-            type="button"
-            className="kp-card-action-btn clickable-icon"
-            aria-label={bi('编辑任务属性', 'Edit task properties')}
-            onClick={(e) => {
-              e.stopPropagation();
-              onOpenQuickEdit();
-            }}
-          >
-            <Icon name="lucide-pencil" />
-          </button>
-          <button
-            type="button"
-            className="kp-card-action-btn clickable-icon"
-            aria-label={bi('更多操作', 'More options')}
-            onClick={(e) => {
-              e.stopPropagation();
-              showItemMenu(e as any);
-            }}
-          >
-            <Icon name="lucide-more-vertical" />
-          </button>
-        </div>
       </div>
 
       {hasFooter && (
@@ -389,6 +324,66 @@ const SwimlaneCard = memo(function SwimlaneCard({
           <Tags tags={tags} searchQuery={searchQuery} alwaysShow={true} />
         </div>
       )}
+
+      <div
+        className={classcat([
+          'kp-swimlane-card-actions',
+          { 'has-linked-indicators': indicatorCount > 0 },
+        ])}
+      >
+        <button
+          type="button"
+          className={classcat([
+            'kp-card-action-btn clickable-icon',
+            { 'is-linked': hasLinkedNote, 'is-linked-indicator': hasLinkedNote },
+          ])}
+          aria-label={
+            hasLinkedNote
+              ? bi('打开任务详情文档', 'Open task detail note')
+              : bi('创建任务详情文档 (.md)', 'Create task detail note (.md)')
+          }
+          onClick={onCreateOrOpenNote as any}
+        >
+          <Icon name={hasLinkedNote ? 'lucide-file-text' : 'lucide-file-plus-2'} />
+        </button>
+        <button
+          type="button"
+          className={classcat([
+            'kp-card-action-btn is-canvas clickable-icon',
+            { 'is-linked': hasLinkedCanvas, 'is-linked-indicator': hasLinkedCanvas },
+          ])}
+          aria-label={
+            hasLinkedCanvas
+              ? bi('打开白板导图', 'Open canvas')
+              : bi('创建白板导图 (.canvas)', 'Create canvas (.canvas)')
+          }
+          onClick={onCreateOrOpenCanvas as any}
+        >
+          <Icon name="lucide-workflow" />
+        </button>
+        <button
+          type="button"
+          className="kp-card-action-btn clickable-icon"
+          aria-label={bi('编辑任务属性', 'Edit task properties')}
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenQuickEdit();
+          }}
+        >
+          <Icon name="lucide-pencil" />
+        </button>
+        <button
+          type="button"
+          className="kp-card-action-btn clickable-icon"
+          aria-label={bi('更多操作', 'More options')}
+          onClick={(e) => {
+            e.stopPropagation();
+            showItemMenu(e as any);
+          }}
+        >
+          <Icon name="lucide-more-vertical" />
+        </button>
+      </div>
     </div>
   );
 });

@@ -14,13 +14,20 @@ export class Modal {
         this.el.textContent = t;
       },
     };
-    const add = (tag, opts = {}) => {
-      const el = document.createElement(tag);
-      el.textContent = opts.text || '';
-      this.el.append(el);
-      return el;
-    };
-    this.contentEl = { createEl: add, createDiv: () => ({ createEl: add }) };
+    const elements = (parent) => ({
+      createEl(tag, opts = {}) {
+        const el = document.createElement(tag);
+        el.textContent = opts.text || '';
+        el.className = opts.cls || '';
+        if (opts.type) el.type = opts.type;
+        parent.append(el);
+        return el;
+      },
+      createDiv(opts) {
+        return elements(this.createEl('div', opts));
+      },
+    });
+    this.contentEl = elements(this.el);
   }
   open() {
     document.body.append(this.el);
@@ -61,6 +68,10 @@ export class Menu {
       setIcon() {
         return this;
       },
+      setDisabled(disabled) {
+        this.disabled = disabled;
+        return this;
+      },
       setChecked() {
         return this;
       },
@@ -93,6 +104,7 @@ export class Menu {
     for (const item of this.items) {
       const button = document.createElement('button');
       button.textContent = item.title;
+      button.disabled = !!item.disabled;
       button.onclick = (e) => {
         menu.remove();
         item.action(e);

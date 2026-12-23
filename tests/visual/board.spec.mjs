@@ -552,8 +552,9 @@ test('repair an unresolved attachment after reopening without creating files', a
     markdown: sample.replace('整理需求', '整理需求 [[docs/gone.canvas|导图]]'),
   });
   const c = card(page, '整理需求');
-  await c.getByRole('button', { name: '修复失效链接' }).click();
-  await page.getByRole('button', { name: '解除关联 · 白板' }).click();
+  await expect(c.getByText('修复失效链接')).toHaveCount(0);
+  await reviewLinks(page);
+  await page.getByRole('button', { name: '解除选中关联 (1)' }).click();
   expect(await source(page)).not.toContain('gone.canvas');
   expect(await source(page)).toContain('整理需求 #P0 #设计 @{2026-12-21}');
   expect(await page.evaluate(() => window.vaultFiles())).toEqual({});
@@ -561,4 +562,43 @@ test('repair an unresolved attachment after reopening without creating files', a
   await c.getByLabel('更多操作与移动至状态列').click();
   await page.getByText('创建白板导图 (.canvas)', { exact: true }).click();
   expect(await page.evaluate(() => window.openedFiles.at(-1).path)).toBe('docs/整理需求.canvas');
+});
+
+async function reviewLinks(page) {
+  await page.locator('.kp-toolbar-actions .kp-more').click();
+  await page.getByRole('button', { name: '检查关联文件' }).click();
+}
+
+test('inspect, cancel, select, relink, and auto-unlink across cards and notes', async ({
+  page,
+}, info) => {
+  const markdown = sample
+    .replace('整理需求', '[[docs/gone.md|整理需求]] [[docs/gone.canvas|导图]]')
+    .replace('改进导航', '[[docs/gone.md|改进导航]]');
+  await openBoard(page, { markdown });
+  await tab(page, '便签').click();
+  await expect(page.getByLabel('管理关联文件')).toBeVisible();
+  await reviewLinks(page);
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('checkbox')).toHaveCount(3);
+  await dialog.getByRole('checkbox').nth(1).uncheck();
+  await capture(page, info, 'check-linked-files');
+  await dialog.getByText('取消').click();
+  expect(await source(page)).toEqual(markdown);
+  await reviewLinks(page);
+  await dialog.getByRole('checkbox').nth(1).uncheck();
+  await dialog.getByRole('button', { name: '解除选中关联 (2)' }).click();
+  expect(await source(page)).not.toContain('gone.md');
+  expect(await source(page)).toContain('gone.canvas');
+  await page.evaluate(() => window.app.vault.create('new.canvas', '{}').then(() => true));
+  await reviewLinks(page);
+  await dialog.getByText('重新关联').click();
+  await page.getByRole('button', { name: 'new.canvas' }).click();
+  expect(await source(page)).toContain('[[new.canvas|导图]]');
+  await page.evaluate(() => window.removeAttachment('new.canvas'));
+  expect(await source(page)).not.toContain('new.canvas');
+  expect(await source(page)).toContain('整理需求 #P0 #设计 @{2026-12-21}');
+  await page.locator('.kp-toolbar-actions .kp-more').click();
+  await page.getByRole('button', { name: '撤销', exact: true }).last().click();
+  expect(await source(page)).toContain('[[new.canvas|导图]]');
 });

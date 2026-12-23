@@ -56,7 +56,9 @@ Built as an actively maintained derivative of [`obsidian-kanban`](https://github
 - Tasks and notes can have a detail note and a blank canvas. Click the title to open the detail note first, or use the individual icons. Manage links from the task menu or note link button. Unlinking keeps the file.
 - New files go into `docs/` next to the board. Use `{board}/docs` for separate folders per board. A blank setting defaults to `docs/`. Previous folder preferences are ignored. Existing files stay in place. Resolve name collisions by linking the existing file or creating a numbered copy.
 - In Notes, create `<board>-ideas.canvas`, then use **Append new notes** to add new outline branches. Existing nodes, positions and edges stay intact. Choose whether to add or skip changed branches with matching titles. Edits and deletions do not automatically propagate to the canvas.
-- Open boards handle file deletions. Unresolved links can be repaired when you reopen a board. Wait for vault sync to finish before replacing a missing attachment.
+- Deleting a detail note or canvas unlinks that attachment from tasks and notes. Titles, body text, metadata and other attachments stay intact. Links follow file and folder moves. Undo restores a batch of link changes on the board only. It cannot recover a deleted file.
+- Recent file events are kept in memory for the current plugin session. Closed boards reconcile on reopen. Missing files or matching filenames alone never trigger a cleanup.
+- For older or uncertain links, wait for sync to finish, then open **⋯ → Check linked files**. Relink individual entries or unlink the selected entries together. Neither action deletes files.
 
 ## Working with boards in 1.3.2
 

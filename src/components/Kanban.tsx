@@ -24,6 +24,7 @@ import { NotesView } from './Notes/NotesView';
 import { SwimlaneBoard } from './Swimlane/SwimlaneBoard';
 import { KanbanExtendedTableView } from './Table/KanbanExtendedTableView';
 import { TimelineView } from './Timeline/TimelineView';
+import { checkBoardLinks } from 'src/helpers/attachmentDialogs';
 import { BoardToolbar } from './Toolbar/BoardToolbar';
 import { KanbanContext, PriorityFilterValue, SearchContext, TaskModalRequest } from './context';
 import { baseClassName, c, useSearchValue } from './helpers';
@@ -480,6 +481,7 @@ export const Kanban = ({ view, stateManager }: KanbanProps) => {
                 notesMatchedCount={notesMatchedCount}
                 archiveCount={boardData.data.archive.length}
                 onOpenArchive={() => setIsArchiveModalOpen(true)}
+                onCheckLinks={() => checkBoardLinks(stateManager)}
                 hideEmptySwimlanes={hideEmptySwimlanes}
                 onToggleHideEmptySwimlanes={handleToggleHideEmptySwimlanes}
                 onQuickCreateTask={activeViewMode === 'notes' ? focusNote : createTask}

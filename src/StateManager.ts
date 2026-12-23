@@ -12,23 +12,17 @@ import {
 import { Board, BoardTemplate, Item, ProjectNote } from './components/types';
 import { Path } from './dnd/types';
 import { getEntityFromPath, moveEntity, updateParentEntity } from './dnd/util/data';
-import { matchesDeleted } from './helpers/boardFiles';
-import { detachCanvasLinkFromNote } from './helpers/noteCanvas';
+import { BoardLinks } from './helpers/boardLinks';
 import {
   PriorityConfigItem,
   TaskMetadataUpdate,
   PriorityLevel,
-  detachCanvasLinkFromTask,
-  extractStandaloneNoteLinkTarget,
-  extractStandaloneTaskLinkTarget,
   findCompletedLaneIndex,
   findReopenLaneIndex,
   getDefaultPresetTags,
   isCompletedLane,
   sanitizePriorityConfig,
   setPriorityInRawTitle,
-  unlinkProjectNoteContent,
-  unlinkTaskTitleInRawTitle,
   updateTaskRawTitle,
 } from './helpers/taskMetadata';
 import { bi, getLocaleCode } from './lang/helpers';
@@ -104,7 +98,8 @@ export class StateManager {
     initialView: KanbanView,
     initialData: string,
     onEmpty: () => void,
-    getGlobalSettings: () => KanbanSettings
+    getGlobalSettings: () => KanbanSettings,
+    readonly links = new BoardLinks()
   ) {
     this.app = app;
     this.file = initialView.file;
@@ -170,7 +165,7 @@ export class StateManager {
       await view.prerender(board);
       if (revision !== this.revision) return;
       this.loading = 0;
-      this.setState(board, false);
+      if (this.setState(board, false)) this.links.schedule();
     } catch (e) {
       if (revision !== this.revision) return;
       this.loading = 0;
@@ -289,6 +284,7 @@ export class StateManager {
         this.clearHistory();
       }
 
+      if (!this.hasError()) this.links.remember(this);
       this.stateReceivers.forEach((receiver) => receiver(this.state));
 
       if (oldSettings !== newSettings && newSettings) {
@@ -872,51 +868,9 @@ export class StateManager {
     });
   }
 
-  /**
-   * When a linked task detail note or .canvas file is deleted from the vault, automatically restore
-   * matching task titles / project notes on this board back to clean text while preserving all metadata.
-   */
-  unlinkDeletedNote(deletedFile: TFile) {
-    if (!this.state || this.file.path === deletedFile.path) return;
-
-    const canvas = /\.canvas$/i.test(deletedFile.path);
-    const matches = (target: string) => matchesDeleted(this, target, deletedFile);
-    const trigger = (this.getSetting('date-trigger') as string) || defaultDateTrigger;
-    const levels = this.getPriorityLevels();
-    let changed = false;
-    const children = this.state.children.map((lane) => {
-      let dirty = false;
-      const items = lane.children.map((item) => {
-        const raw = item.data.titleRaw;
-        const next = canvas
-          ? detachCanvasLinkFromTask(raw, trigger, levels, matches)
-          : matches(extractStandaloneTaskLinkTarget(raw, trigger, levels))
-            ? unlinkTaskTitleInRawTitle(raw, trigger, levels)
-            : raw;
-        if (raw === next) return item;
-        changed = dirty = true;
-        return this.updateItemContent(item, next);
-      });
-      return dirty ? { ...lane, children: items } : lane;
-    });
-    const notes = (this.state.data.notes || []).map((note) => {
-      const raw = note.content;
-      const content = canvas
-        ? detachCanvasLinkFromNote(raw, matches)
-        : matches(extractStandaloneNoteLinkTarget(raw))
-          ? unlinkProjectNoteContent(raw)
-          : raw;
-      if (raw === content) return note;
-      changed = true;
-      return { ...note, content };
-    });
-    if (changed)
-      this.setState((board) =>
-        update(board, {
-          children: { $set: children },
-          data: { notes: { $set: notes } },
-        })
-      );
+  reconcileLinks() {
+    if (!this.state || this.loading || this.hasError() || !this.getAView()) return;
+    this.links.reconcile(this);
   }
 
   addProjectNote(content: string) {

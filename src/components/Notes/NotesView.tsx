@@ -14,7 +14,6 @@ import {
   createOrOpenProjectNoteDetail,
   getLinkedProjectCanvas,
   getLinkedProjectNote,
-  missingLinks,
   showAttachments,
   getProjectIdeasCanvasFile,
   openExistingVaultFile,
@@ -260,10 +259,7 @@ export const NotesView = memo(function NotesView({
               const linkedFile = getLinkedProjectNote(stateManager, note.content);
               const linkedCanvas = getLinkedProjectCanvas(stateManager, note.content);
               const primaryLinkedFile = linkedFile || linkedCanvas;
-              const missing = missingLinks(stateManager, note, linkedFile, linkedCanvas);
-              const displayContent = formatCardTitleForDisplay(note.content, {
-                unwrapStandaloneMdLink: !!linkedFile || !!missing.length,
-              });
+              const displayContent = formatCardTitleForDisplay(note.content);
               return (
                 <article
                   key={note.id}
@@ -355,18 +351,11 @@ export const NotesView = memo(function NotesView({
                         <div className="kp-note-icon-actions">
                           <button
                             type="button"
-                            className={classcat([
-                              'kp-note-icon-btn clickable-icon',
-                              { 'kp-file-warning': !!missing.length },
-                            ])}
-                            aria-label={
-                              missing.length
-                                ? bi('修复失效链接', 'Repair links') + ' · ' + missing.join(', ')
-                                : bi('管理关联文件', 'Manage linked files')
-                            }
+                            className="kp-note-icon-btn clickable-icon"
+                            aria-label={bi('管理关联文件', 'Manage linked files')}
                             onClick={(e) => showAttachments({ stateManager, note }, e)}
                           >
-                            <Icon name={missing.length ? 'lucide-alert-triangle' : 'lucide-link'} />
+                            <Icon name="lucide-link" />
                           </button>
                           <button
                             className="kp-note-icon-btn clickable-icon"

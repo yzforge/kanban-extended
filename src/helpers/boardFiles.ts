@@ -33,46 +33,37 @@ export async function ensureDocs(manager: StateManager) {
   return current;
 }
 
-export function resolveTarget(
-  manager: StateManager,
-  target: string,
-  kind: 'md' | 'canvas'
-): TFile | null {
-  if (!target) return null;
-  const { vault, metadataCache } = manager.app;
-  const path = target.split('#')[0];
-  if (!path) return null;
-  const resolved = metadataCache.getFirstLinkpathDest(path, manager.file.path);
-  const full = kind === 'md' && !/\.md$/i.test(path) ? path + '.md' : path;
-  const candidate = resolved || vault.getAbstractFileByPath(normalizePath(full));
-  if (!(candidate instanceof TFile) || !candidate.path.toLowerCase().endsWith('.' + kind))
-    return null;
-  const live = vault.getAbstractFileByPath(candidate.path);
-  return live instanceof TFile ? live : null;
+export type LinkKind = 'md' | 'canvas';
+
+export function targetPath(target: string, kind: LinkKind) {
+  const path = target.split('#')[0].trim();
+  return path && kind === 'md' && !/\.md$/i.test(path) ? path + '.md' : path;
 }
 
-export function matchesDeleted(manager: StateManager, target: string, deleted: TFile) {
-  if (!target) return false;
-  const path = deleted.path.normalize('NFC');
-  const kind = /\.canvas$/i.test(path) ? 'canvas' : 'md';
-  const resolved = manager.app.metadataCache.getFirstLinkpathDest(
-    target.split('#')[0],
-    manager.file.path
-  );
-  if (resolved) return resolved.path.normalize('NFC') === path;
-  const raw = target.normalize('NFC').split('#')[0].trim();
-  if (!raw) return false;
-  const name = kind === 'md' && !/\.md$/i.test(raw) ? raw + '.md' : raw;
-  const parent = manager.file.path.split('/').slice(0, -1);
-  const relative = [...parent];
-  for (const part of name.split('/')) {
-    if (part === '..') {
-      if (!relative.length) return false;
-      relative.pop();
-    } else if (part !== '.') relative.push(part);
-  }
-  // Short links are ambiguous after deletion. Only use the board's own
-  // directory as a fallback, never a basename anywhere in the vault.
-  if (!name.includes('/')) return path === docsPath(manager).normalize('NFC') + '/' + name;
-  return name === path || relative.join('/').normalize('NFC') === path;
+export function resolveTarget(manager: StateManager, target: string, kind: LinkKind): TFile | null {
+  if (!target) return null;
+  const { vault, metadataCache } = manager.app;
+  const full = targetPath(target, kind);
+  if (!full) return null;
+  const qualified = full.includes('/') && !/^\.\.?\//.test(full);
+  // Never silently switch an explicit vault path to a same-named file elsewhere.
+  const exact = () => vault.getAbstractFileByPath(normalizePath(full));
+  const cached = () => metadataCache.getFirstLinkpathDest(target.split('#')[0], manager.file.path);
+  const file = qualified ? exact() : cached() || exact();
+  if (!(file instanceof TFile) || !file.path.toLowerCase().endsWith('.' + kind)) return null;
+  return vault.getAbstractFileByPath(file.path) === file ? file : null;
+}
+
+// Keep the user's link style, but never let "shortest path" obscure the
+// attachment's identity when another project later adds a file of the same name.
+export function attachmentLink(path: string, alias: string, wiki: boolean, fragment = '') {
+  if (wiki && !/[[\]|#]/.test(path))
+    return '[[' + path + fragment + (alias ? '|' + alias : '') + ']]';
+  const encoded = path
+    .split('/')
+    .map(encodeURIComponent)
+    .join('/')
+    .replace(/\(/g, '%28')
+    .replace(/\)/g, '%29');
+  return '[' + alias + '](' + encoded + fragment + ')';
 }

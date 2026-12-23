@@ -114,5 +114,11 @@ window.mountBoard = async (markdown) => {
   await initialized;
   if (manager.hasError()) throw new Error(JSON.stringify(manager.state.data.errors));
   window.boardMarkdown = () => view.data;
+  window.removeAttachment = (path) => {
+    fileContents.delete(path);
+    files.delete(path);
+    manager.links.record(path);
+    manager.reconcileLinks();
+  };
   render(createApp(window, plugin), document.getElementById('app'));
 };

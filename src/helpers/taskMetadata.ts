@@ -353,41 +353,12 @@ export function buildDefaultProjectNoteContent(params: {
   return ['---', `source: "[[${sourceTarget}]]"`, '---', ''].join('\n');
 }
 
-/**
- * Formats a task or project-note Markdown string for clean card display:
- * - Always removes any trailing .canvas link on line 1 so raw "导图" / "Canvas" link text never clutters cards.
- * - When unwrapStandaloneMdLink is true, unwraps a standalone first-line .md WikiLink/Markdown link
- *   into crisp plain text (while preserving mid-sentence inline prose links untouched).
- */
-export function formatCardTitleForDisplay(
-  markdown: string,
-  options: { unwrapStandaloneMdLink?: boolean } = {}
-): string {
+/** Strip attachment syntax even while a file is unavailable, but keep ordinary links clickable. */
+export function formatCardTitleForDisplay(markdown: string): string {
   const [firstLine, rest] = splitFirstLine(markdown);
   const { baseLine } = splitCanvasLinkFromLine(firstLine);
-  let displayFirst = baseLine.trimEnd();
-
-  if (options.unwrapStandaloneMdLink) {
-    const trimmed = displayFirst.trim();
-    const wikiMatch = trimmed.match(/^\[\[([^\]|]+)(?:\|([^\]]+))?\]\]$/);
-    if (wikiMatch && !/\.canvas$/i.test(wikiMatch[1].trim())) {
-      const target = wikiMatch[1].trim();
-      const alias = wikiMatch[2]?.trim();
-      displayFirst =
-        alias || (target.split('#')[0].split('/').pop() || target).replace(/\.md$/i, '').trim();
-    } else {
-      const mdMatch = trimmed.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
-      if (
-        mdMatch &&
-        !/^https?:\/\//i.test(mdMatch[2].trim()) &&
-        !/\.canvas$/i.test(mdMatch[2].trim())
-      ) {
-        displayFirst = mdMatch[1].trim();
-      }
-    }
-  }
-
-  return displayFirst + rest;
+  const title = baseLine.trimEnd();
+  return (extractStandaloneNoteLinkTarget(title) ? unlinkProjectNoteContent(title) : title) + rest;
 }
 
 /**

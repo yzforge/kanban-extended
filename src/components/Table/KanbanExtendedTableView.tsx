@@ -37,8 +37,6 @@ import {
   createOrOpenTaskDetailNote,
   getLinkedProjectCanvas,
   getLinkedTaskNote,
-  missingLinks,
-  showAttachments,
   openExistingVaultFile,
 } from 'src/helpers/taskNoteService';
 import { bi, getLocaleCode } from 'src/lang/helpers';
@@ -435,11 +433,8 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
                 const linkedNote = getLinkedTaskNote(stateManager, row.item);
                 const linkedCanvas = getLinkedProjectCanvas(stateManager, row.item.data.titleRaw);
                 const primaryLinkedFile = linkedNote || linkedCanvas;
-                const missing = missingLinks(stateManager, row.item, linkedNote, linkedCanvas);
                 const hasLinkedNote = !!linkedNote;
-                const displayTitle = formatCardTitleForDisplay(row.item.data.title, {
-                  unwrapStandaloneMdLink: hasLinkedNote || !!missing.length,
-                });
+                const displayTitle = formatCardTitleForDisplay(row.item.data.title);
 
                 return (
                   <tr
@@ -502,23 +497,6 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
                             searchQuery={search?.query || undefined}
                           />
                         </div>
-                        {missing.length > 0 && (
-                          <button
-                            type="button"
-                            className="kp-file-warning"
-                            data-ignore-drag={true}
-                            title={missing.join(', ')}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              showAttachments(
-                                { stateManager, boardModifiers, item: row.item, path },
-                                e
-                              );
-                            }}
-                          >
-                            {bi('修复失效链接', 'Repair link')}
-                          </button>
-                        )}
                         <div className="kp-table-title-actions">
                           <button
                             type="button"

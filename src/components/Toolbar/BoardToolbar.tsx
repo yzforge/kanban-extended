@@ -42,6 +42,7 @@ export interface BoardToolbarProps {
   notesMatchedCount: number;
   archiveCount: number;
   onOpenArchive: () => void;
+  onCheckLinks: () => void;
   hideEmptySwimlanes: boolean;
   onToggleHideEmptySwimlanes: () => void;
 }
@@ -71,6 +72,7 @@ export const BoardToolbar = memo(function BoardToolbar({
   notesMatchedCount,
   archiveCount,
   onOpenArchive,
+  onCheckLinks,
   hideEmptySwimlanes,
   onToggleHideEmptySwimlanes,
 }: BoardToolbarProps) {
@@ -233,6 +235,9 @@ export const BoardToolbar = memo(function BoardToolbar({
                   .setTitle(bi('已归档', 'Archive') + ' ' + archiveCount)
                   .setIcon('archive')
                   .onClick(onOpenArchive)
+              );
+              menu.addItem((i) =>
+                i.setTitle(bi('检查关联文件', 'Check linked files')).setIcon('link').onClick(onCheckLinks)
               );
               if (viewMode === 'swimlane')
                 menu.addItem((i) =>

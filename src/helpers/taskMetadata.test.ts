@@ -470,6 +470,8 @@ describe('status tones & task detail note helpers', () => {
     assert.equal(sanitizeProjectNoteFileName(withCanvas), '数据集方案');
     assert.equal(extractStandaloneNoteLinkTarget(withCanvas), null);
 
+    assert.equal(formatCardTitleForDisplay('[[manual.pdf|Manual]]'), '[[manual.pdf|Manual]]');
+    assert.equal(formatCardTitleForDisplay('[Manual](manual.pdf)'), '[Manual](manual.pdf)');
     const linkedWithCanvas = linkProjectNoteContent(withCanvas, '[[notes/数据集方案|数据集方案]]');
     assert.equal(
       linkedWithCanvas,
@@ -480,17 +482,15 @@ describe('status tones & task detail note helpers', () => {
 
     // Clean card display helper strips trailing .canvas link & optionally unwraps standalone .md link
     assert.equal(
-      formatCardTitleForDisplay(linkedWithCanvas, { unwrapStandaloneMdLink: true }),
+      formatCardTitleForDisplay(linkedWithCanvas),
       '数据集方案\n- 自己上传'
     );
     assert.equal(
-      formatCardTitleForDisplay(withCanvas, { unwrapStandaloneMdLink: false }),
+      formatCardTitleForDisplay(withCanvas),
       '数据集方案\n- 自己上传'
     );
     assert.equal(
-      formatCardTitleForDisplay('联调 [[架构说明]] 模块 [[docs/架构.canvas|导图]]', {
-        unwrapStandaloneMdLink: true,
-      }),
+      formatCardTitleForDisplay('联调 [[架构说明]] 模块 [[docs/架构.canvas|导图]]'),
       '联调 [[架构说明]] 模块'
     );
   });

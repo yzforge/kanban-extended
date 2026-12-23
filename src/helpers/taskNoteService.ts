@@ -7,7 +7,7 @@ import { bi, getLocaleCode } from 'src/lang/helpers';
 import { defaultDateTrigger } from 'src/settingHelpers';
 
 import { chooseAction, selectAttachment } from './attachmentDialogs';
-import { ensureDocs, resolveTarget } from './boardFiles';
+import { attachmentLink, ensureDocs, resolveTarget } from './boardFiles';
 import { BoardModifiers } from './boardModifiers';
 import {
   attachCanvasLinkToNote,
@@ -161,19 +161,6 @@ function targetFor(r: Request, kind: Kind) {
     : extractStandaloneNoteLinkTarget(r.note.content);
 }
 
-export function missingLinks(
-  m: StateManager,
-  source: Item | ProjectNote,
-  linkedNote: TFile | null,
-  linkedCanvas: TFile | null
-) {
-  if (linkedNote && linkedCanvas) return [];
-  const raw = 'content' in source ? source.content : source.data.titleRaw;
-  const md = 'content' in source ? extractStandaloneNoteLinkTarget(raw) : detailTarget(m, source);
-  const canvas = extractCanvasLinkTarget(raw);
-  return [md && !linkedNote ? md : '', canvas && !linkedCanvas ? canvas : ''].filter(Boolean);
-}
-
 function writeLink(r: Request, kind: Kind, file?: TFile) {
   const m = r.stateManager;
   if (!m.getAView()) return false;
@@ -186,7 +173,11 @@ function writeLink(r: Request, kind: Kind, file?: TFile) {
       : stripCanvasLinkForDisplay(unlinkProjectNoteContent(raw)).split(/\r?\n/, 1)[0];
   const alias = kind === 'canvas' ? bi('导图', 'Canvas') : sanitizeLinkDisplayAlias(display);
   const link = file
-    ? m.app.fileManager.generateMarkdownLink(file, m.file.path, undefined, alias)
+    ? attachmentLink(
+        file.path,
+        alias,
+        m.app.fileManager.generateMarkdownLink(file, m.file.path).startsWith('[[')
+      )
     : '';
   if ('note' in r) {
     const content =
@@ -343,9 +334,7 @@ export function showAttachments(r: Request, event: MouseEvent) {
       i
         .setIcon(file ? 'file' : 'alert-triangle')
         .setTitle(
-          file
-            ? bi('打开' + label, 'Open ' + label)
-            : bi('修复失效链接 · ', 'Repair link · ') + target
+          file ? bi('打开' + label, 'Open ' + label) : bi('检查关联 · ', 'Check link · ') + target
         )
         .onClick(() => {
           void openAttachment(r, kind);

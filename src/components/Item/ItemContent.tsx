@@ -25,8 +25,6 @@ import {
 import {
   getLinkedProjectCanvas,
   getLinkedTaskNote,
-  missingLinks,
-  showAttachments,
   openExistingVaultFile,
 } from 'src/helpers/taskNoteService';
 import { bi, getLocaleCode } from 'src/lang/helpers';
@@ -310,10 +308,7 @@ export const ItemContent = memo(function ItemContent({
   const linkedNote = !isStatic ? getLinkedTaskNote(stateManager, item) : null;
   const linkedCanvas = !isStatic ? getLinkedProjectCanvas(stateManager, item.data.titleRaw) : null;
   const primaryLinkedFile = linkedNote || linkedCanvas;
-  const missing = isStatic ? [] : missingLinks(stateManager, item, linkedNote, linkedCanvas);
-  const displayTitle = formatCardTitleForDisplay(item.data.title, {
-    unwrapStandaloneMdLink: !!linkedNote || !!missing.length,
-  });
+  const displayTitle = formatCardTitleForDisplay(item.data.title);
   const priority = item.data.metadata.priority;
   const priorityLevels = stateManager.getPriorityLevels();
   const priorityToneClass = getPriorityToneClass(priority, priorityLevels);
@@ -365,20 +360,6 @@ export const ItemContent = memo(function ItemContent({
           />
         )}
       </div>
-      {missing.length > 0 && (
-        <button
-          type="button"
-          className="kp-file-warning"
-          data-ignore-drag={true}
-          title={missing.join(', ')}
-          onClick={(e) => {
-            e.stopPropagation();
-            showAttachments({ stateManager, boardModifiers, item, path }, e);
-          }}
-        >
-          {bi('修复失效链接', 'Repair link')}
-        </button>
-      )}
       {body.trim() && (
         <details className="kp-card-description" data-ignore-drag={true}>
           <summary aria-label={bi('展开或收起任务正文', 'Toggle task description')}>

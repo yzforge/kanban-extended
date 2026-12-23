@@ -5368,10 +5368,14 @@ button.kp-priority-delete-btn {
     min-height: 28px;
   }
 }
-button.kp-file-warning, button.kp-note-icon-btn.kp-file-warning {
-  color: var(--text-warning, var(--color-orange));
-  font-size: var(--font-ui-smaller);
-  white-space: normal;
-  height: auto;
-  padding: 4px 6px;
+
+.ke-link-review-row {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2, 8px);
+  padding: var(--size-4-3, 12px) 0;
+  border-top: 1px solid var(--background-modifier-border);
+  label { flex: 1; min-width: 0; overflow-wrap: anywhere; cursor: pointer; }
+  input { margin-inline-end: 8px; }
+  small { display: block; color: var(--text-muted); }
 }

@@ -19,6 +19,7 @@ import { DateSuggest, TimeSuggest } from './components/Editor/suggest';
 import { viewCommands } from './components/viewModes';
 import { getParentWindow } from './dnd/util/getWindow';
 import { hasFrontmatterKey } from './helpers';
+import { BoardLinks } from './helpers/boardLinks';
 import { bi, t } from './lang/helpers';
 import { frontmatterKey, getBasicFrontmatter } from './parsers/common';
 import { NewBoardModal } from './components/NewBoardModal';
@@ -54,6 +55,8 @@ export default class KanbanPlugin extends Plugin {
   // leafid => view mode
   kanbanFileModes: Record<string, string> = {};
   stateManagers: Map<TFile, StateManager> = new Map();
+
+  private readonly links = new BoardLinks();
 
   windowRegistry: Map<Window, WindowRegistry> = new Map();
 
@@ -232,7 +235,8 @@ export default class KanbanPlugin extends Plugin {
           view,
           data,
           () => this.stateManagers.delete(file),
-          () => this.settings
+          () => this.settings,
+          this.links
         )
       );
     }
@@ -471,8 +475,27 @@ export default class KanbanPlugin extends Plugin {
       })
     );
 
+    const reconcile = debounce(() => {
+      for (const [file, manager] of this.stateManagers) {
+        if (app.vault.getAbstractFileByPath(file.path) === file) manager.reconcileLinks();
+      }
+    }, 300, true);
+    this.register(() => reconcile.cancel());
+    app.workspace.onLayoutReady(() => {
+      this.links.schedule = () => reconcile();
+      reconcile();
+    });
+    this.registerEvent(app.metadataCache.on('resolved', () => this.links.schedule()));
+    this.registerEvent(
+      app.vault.on('create', (file) => {
+        if (file instanceof TFile && /\.(md|canvas)$/i.test(file.path)) this.links.schedule();
+      })
+    );
+
     this.registerEvent(
       app.vault.on('rename', (file, oldPath) => {
+        if (file instanceof TFolder || /\.(md|canvas)$/i.test(oldPath))
+          this.links.record(oldPath, file.path);
         const kanbanLeaves = app.workspace.getLeavesOfType(kanbanViewType);
 
         kanbanLeaves.forEach((leaf) => {
@@ -483,25 +506,8 @@ export default class KanbanPlugin extends Plugin {
 
     this.registerEvent(
       this.app.vault.on('delete', (file) => {
-        const deletedFiles: TFile[] = [];
-        const collectDeleted = (node: unknown) => {
-          if (node instanceof TFile) {
-            if (node.extension === 'md' || node.extension === 'canvas') {
-              deletedFiles.push(node);
-            }
-          } else if (node instanceof TFolder && Array.isArray(node.children)) {
-            node.children.forEach(collectDeleted);
-          }
-        };
-        collectDeleted(file);
-        if (!deletedFiles.length) return;
-        for (const deleted of deletedFiles) {
-          this.stateManagers.forEach((manager) => {
-            if (manager.file.path !== deleted.path) {
-              manager.unlinkDeletedNote(deleted);
-            }
-          });
-        }
+        if (file instanceof TFolder || /\.(md|canvas)$/i.test(file.path))
+          this.links.record(file.path);
       })
     );
 

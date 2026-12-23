@@ -89,7 +89,7 @@ before(async () => {
   ));
   globalThis.activeWindow = globalThis;
   globalThis.app = {
-    vault: { getConfig: () => false },
+    vault: { getConfig: () => false, getAbstractFileByPath: () => null },
     metadataCache: { getFirstLinkpathDest: () => null },
   };
   Array.prototype.first = function () {
@@ -102,13 +102,13 @@ before(async () => {
 
 const sample =
   '---\nkanban-plugin: board\n---\n\n## 未完成\n\n- [ ] 测试 #P1 #文档 @{2026-12-21} ^abc\n\n## 已完成\n\n***\n\n## 便签\n\n- 甲\n- 乙\n- 丙\n';
-async function open(md = sample) {
+async function open(md = sample, previous = undefined) {
   let ready;
   const initialized = new Promise((resolve) => {
     ready = resolve;
   });
   const view = {
-    file: { path: 'board.md' },
+    file: previous?.file ?? { path: 'board.md' },
     data: md,
     prerender: async () => {},
     populateViewState: () => ready(),
@@ -117,11 +117,12 @@ async function open(md = sample) {
     requestSaveToDisk() {},
   };
   const manager = new StateManager(
-    globalThis.app,
+    previous?.app ?? globalThis.app,
     view,
     md,
     () => {},
-    () => ({})
+    () => ({}),
+    previous?.links
   );
   await initialized;
   assert.deepEqual(manager.state.data.errors, []);
@@ -136,6 +137,7 @@ function mockDetails(m, onOpen) {
     vault: {
       getConfig: () => false,
       getAbstractFileByPath: (path) => files.get(path),
+      remove: (path) => files.delete(path),
       create: async (path, content) => {
         writes++;
         const file = Object.assign(new TFile(), { path, content });
@@ -144,10 +146,16 @@ function mockDetails(m, onOpen) {
       },
     },
     metadataCache: { getFirstLinkpathDest: (path) => files.get(path) ?? null },
-    fileManager: { generateMarkdownLink: (file) => '[[' + file.path + ']]' },
+    fileManager: { generateMarkdownLink: () => '[[short]]' },
     workspace: { getLeaf: () => ({ openFile: onOpen }), setActiveLeaf() {} },
   };
   return () => writes;
+}
+
+function removeFile(m, path) {
+  m.app.vault.remove(path);
+  m.links.record(path);
+  m.reconcileLinks();
 }
 
 describe('board workflow', () => {
@@ -599,7 +607,7 @@ describe('Large boards, split panes and Markdown', () => {
     // 1. Create .md detail note first
     const mdFile = await createOrOpenProjectNoteDetail({ stateManager: m, note });
     assert.ok(mdFile);
-    assert.equal(m.state.data.notes[0].content, '[[docs/甲.md]]');
+    assert.equal(m.state.data.notes[0].content, '[[docs/甲.md|甲]]');
 
     // 2. Create .canvas on the same note -> both coexist in docs/
     const canvasFile = await createOrOpenProjectNoteCanvas({
@@ -607,17 +615,11 @@ describe('Large boards, split panes and Markdown', () => {
       note: m.state.data.notes[0],
     });
     assert.ok(canvasFile);
-    assert.equal(m.state.data.notes[0].content, '[[docs/甲.md]] [[docs/甲.canvas]]');
+    assert.equal(m.state.data.notes[0].content, '[[docs/甲.md|甲]] [[docs/甲.canvas|导图]]');
 
     // 3. Deleting the .canvas file removes only the .canvas link and preserves the .md link
-    const deletedCanvas = Object.assign(new TFile(), {
-      path: 'docs/甲.canvas',
-      name: '甲.canvas',
-      basename: '甲',
-      extension: 'canvas',
-    });
-    m.unlinkDeletedNote(deletedCanvas);
-    assert.equal(m.state.data.notes[0].content, '[[docs/甲.md]]');
+    removeFile(m, 'docs/甲.canvas');
+    assert.equal(m.state.data.notes[0].content, '[[docs/甲.md|甲]]');
   });
 
   it('creates blank per-note canvas and auto-unlinks deleted .md and .canvas files on tasks', async () => {
@@ -647,14 +649,7 @@ describe('Large boards, split panes and Markdown', () => {
     );
     assert.ok(convertedTask);
 
-    m.unlinkDeletedNote(
-      Object.assign(new TFile(), {
-        path: 'docs/甲.canvas',
-        name: '甲.canvas',
-        basename: '甲',
-        extension: 'canvas',
-      })
-    );
+    removeFile(m, 'docs/甲.canvas');
     const afterCanvasDelete = m.findTask(convertedTask.id);
     assert.ok(afterCanvasDelete);
     assert.equal(afterCanvasDelete.item.data.titleRaw, '甲');
@@ -662,18 +657,13 @@ describe('Large boards, split panes and Markdown', () => {
     // 3. Task with shortest-path wikilink [[测试]] unlinks cleanly even if fileAccessor is missing
     const firstTask = m.state.children[0].children[0];
     const mod = getBoardModifiers(m.getAView(), m);
+    const original = await m.app.vault.create('docs/测试.md', '');
+    m.app.metadataCache.getFirstLinkpathDest = (target) => (target === '测试' ? original : null);
     mod.updateItem([0, 0], m.updateItemContent(firstTask, '[[测试]] #P0 @{2026-12-31} #后端'));
     m.state.children[0].children[0].data.metadata.fileAccessor = undefined;
     m.state.children[0].children[0].data.metadata.file = undefined;
 
-    m.unlinkDeletedNote(
-      Object.assign(new TFile(), {
-        path: 'docs/测试.md',
-        name: '测试.md',
-        basename: '测试',
-        extension: 'md',
-      })
-    );
+    removeFile(m, 'docs/测试.md');
     assert.equal(m.state.children[0].children[0].data.titleRaw, '测试 #P0 @{2026-12-31} #后端');
 
     // 4. Directly create blank .canvas + .md detail note on a task, then unlink each independently
@@ -692,7 +682,7 @@ describe('Large boards, split panes and Markdown', () => {
     });
     assert.equal(
       m.state.children[0].children[0].data.titleRaw,
-      '测试 [[docs/测试.canvas]] #P0 @{2026-12-31} #后端'
+      '测试 [[docs/测试.canvas|导图]] #P0 @{2026-12-31} #后端'
     );
 
     const taskMdFile = await createOrOpenTaskDetailNote({
@@ -705,42 +695,22 @@ describe('Large boards, split panes and Markdown', () => {
     assert.ok(taskMdFile);
     assert.equal(
       m.state.children[0].children[0].data.titleRaw,
-      '[[docs/测试.md]] [[docs/测试.canvas]] #P0 @{2026-12-31} #后端'
+      '[[docs/测试.md|测试]] [[docs/测试.canvas|导图]] #P0 @{2026-12-31} #后端'
     );
 
     // Deleting .md preserves .canvas; deleting .canvas restores clean task with all metadata
-    m.unlinkDeletedNote(
-      Object.assign(new TFile(), {
-        path: 'docs/测试.md',
-        name: '测试.md',
-        basename: '测试',
-        extension: 'md',
-      })
-    );
+    removeFile(m, 'docs/测试.md');
     assert.equal(
       m.state.children[0].children[0].data.titleRaw,
-      '测试 [[docs/测试.canvas]] #P0 @{2026-12-31} #后端'
+      '测试 [[docs/测试.canvas|导图]] #P0 @{2026-12-31} #后端'
     );
-    m.unlinkDeletedNote(
-      Object.assign(new TFile(), {
-        path: 'docs/测试.canvas',
-        name: '测试.canvas',
-        basename: '测试',
-        extension: 'canvas',
-      })
-    );
+    removeFile(m, 'docs/测试.canvas');
     assert.equal(m.state.children[0].children[0].data.titleRaw, '测试 #P0 @{2026-12-31} #后端');
     m.app.vault.create = origCreate;
   });
 });
 
 describe('companion files', () => {
-  const deleted = (path) =>
-    Object.assign(new TFile(), {
-      path,
-      name: path.split('/').pop(),
-      extension: path.split('.').pop(),
-    });
   it('does not unlink short names resolved to a different project', async () => {
     const m = await open(
       sample
@@ -748,12 +718,17 @@ describe('companion files', () => {
         .replace('甲', '[[Plan]] [[Plan.canvas|导图]]')
     );
     mockDetails(m, async () => {});
-    m.app.metadataCache.getFirstLinkpathDest = (path) =>
-      deleted('A/docs/' + (path === 'Plan' ? 'Plan.md' : path));
+    const plan = await m.app.vault.create('A/docs/Plan.md', '');
+    const map = await m.app.vault.create('A/docs/Plan.canvas', '');
+    m.app.metadataCache.getFirstLinkpathDest = (path) => (path === 'Plan' ? plan : map);
+    m.links.remember(m);
     const raw = m.getAView().data;
-    m.unlinkDeletedNote(deleted('B/docs/Plan.canvas'));
-    m.unlinkDeletedNote(deleted('B/docs/Plan.md'));
+    removeFile(m, 'B/docs/Plan.canvas');
+    removeFile(m, 'B/docs/Plan.md');
     assert.equal(m.getAView().data, raw);
+    removeFile(m, 'A/docs/Plan.md');
+    assert.equal(m.state.data.notes[0].content, 'Plan [[Plan.canvas|导图]]');
+    assert.match(m.state.children[0].children[0].data.titleRaw, /^Plan \[\[Plan.canvas/);
   });
   it('keeps body references separate from the linked detail file', async () => {
     const m = await open(
@@ -763,7 +738,7 @@ describe('companion files', () => {
     for (const name of ['Details', 'Reference']) await m.app.vault.create(name + '.md', '');
     const item = m.state.children[0].children[0];
     assert.equal(getLinkedTaskNote(m, item)?.path, 'Details.md');
-    m.unlinkDeletedNote(deleted('docs/Reference.md'));
+    removeFile(m, 'docs/Reference.md');
     assert.equal(m.state.children[0].children[0].data.titleRaw, item.data.titleRaw);
   });
   it('retains a standalone canvas across link and unlink with metadata', async () => {
@@ -777,11 +752,126 @@ describe('companion files', () => {
       path: [0, 0],
     });
     const raw = () => m.state.children[0].children[0].data.titleRaw;
-    assert.match(raw(), /\[\[docs\/方案.md\]\] \[\[docs\/图.canvas\|方案\]\]/);
-    m.unlinkDeletedNote(deleted('docs/图.canvas'));
+    assert.match(raw(), /\[\[docs\/方案.md\|方案\]\] \[\[docs\/图.canvas\|方案\]\]/);
+    removeFile(m, 'docs/图.canvas');
     assert.match(raw(), /方案.md/);
     assert.doesNotMatch(raw(), /canvas/);
     assert.match(raw(), /#P1/);
+  });
+  it('coalesces folder and child deletes across notes and tasks and undoes once', async () => {
+    const pair = '[[docs/A.md|Plan]] [[docs/A.canvas|Map]]';
+    const m = await open(
+      sample.replace('测试', pair).replace('甲', pair).replace('乙', '[[docs2/A.md|Other]]')
+    );
+    mockDetails(m, async () => {});
+    for (const path of ['docs/A.md', 'docs/A.canvas']) await m.app.vault.create(path, '');
+    m.links.remember(m);
+    const old = m.undoVersion;
+    m.app.vault.remove('docs/A.md');
+    m.app.vault.remove('docs/A.canvas');
+    m.links.record('docs/A.md');
+    m.links.record('docs');
+    m.reconcileLinks();
+    assert.equal(m.undoVersion, old + 1);
+    assert.match(m.getAView().data, /Plan #P1 #文档 @\{2026-12-21\} \^abc/);
+    assert.equal(m.state.data.notes[0].content, 'Plan');
+    assert.equal(m.state.data.notes[1].content, '[[docs2/A.md|Other]]');
+    m.undo();
+    m.reconcileLinks();
+    assert.equal(m.state.data.notes[0].content, pair);
+    assert.equal(m.canUndo, false);
+  });
+  it('preserves task text, metadata, fragments, ordinary links and bodies on chained moves', async () => {
+    const m = await open(
+      sample
+        .replace('测试', '[[docs/A.md#Part|Plan]] [Map](docs/A.canvas)')
+        .replace('^abc', '^abc\n\t- [[docs/A.md]]')
+        .replace('甲', 'See [[docs/A.md]] here')
+        .replace('乙', '[Plan](docs/A.md)')
+    );
+    mockDetails(m, async () => {});
+    await m.app.vault.create('docs/A.md', '');
+    await m.app.vault.create('docs/A.canvas', '');
+    m.links.remember(m);
+    m.app.vault.remove('docs/A.md');
+    m.app.vault.remove('docs/A.canvas');
+    await m.app.vault.create('project files/B.md', '');
+    await m.app.vault.create('project files/A.canvas', '');
+    m.links.record('docs', 'project files');
+    m.links.record('project files/A.md', 'project files/B.md');
+    m.reconcileLinks();
+    const md = m.getAView().data;
+    assert.ok(md.includes('[[project files/B.md#Part|Plan]] [Map](project%20files/A.canvas) #P1'));
+    assert.ok(md.includes('- [[docs/A.md]]'));
+    assert.ok(md.includes('See [[docs/A.md]] here'));
+    assert.ok(md.includes('[Plan](project%20files/B.md)'));
+  });
+  it('remembers resolved short links across close, ignores unknown short names and missing files', async () => {
+    const text = sample
+      .replace('测试', '[[Plan]]')
+      .replace('甲', '[[Unknown]]')
+      .replace('乙', '[[docs/missing.md]]');
+    const m = await open(text);
+    mockDetails(m, async () => {});
+    const file = await m.app.vault.create('external/Plan.md', '');
+    m.app.metadataCache.getFirstLinkpathDest = (path) => (path === 'Plan' ? file : null);
+    m.links.remember(m);
+    m.unregisterView(m.getAView());
+    m.app.vault.remove(file.path);
+    m.links.record(file.path);
+    m.links.record('docs/Unknown.md');
+    const reopened = await open(text, m);
+    reopened.reconcileLinks();
+    assert.ok(reopened.getAView().data.includes('Plan #P1'));
+    assert.equal(reopened.state.data.notes[0].content, '[[Unknown]]');
+    assert.equal(reopened.state.data.notes[1].content, '[[docs/missing.md]]');
+  });
+  it('does not unlink a restored file or write a closed board; respects NFC', async () => {
+    const m = await open(sample.replace('甲', '[[docs/Café.md|Plan]]'));
+    mockDetails(m, async () => {});
+    m.links.record('docs/Café.md'.normalize('NFD'));
+    await m.app.vault.create('docs/Café.md', '');
+    m.reconcileLinks();
+    assert.equal(m.canUndo, false);
+    m.app.vault.remove('docs/Café.md');
+    m.links.record('docs/Café.md'.normalize('NFD'));
+    m.reconcileLinks();
+    assert.equal(m.state.data.notes[0].content, 'Plan');
+    m.unregisterView(m.getAView());
+    m.links.record('docs');
+    m.reconcileLinks();
+    assert.equal(m.state.data.notes[1].content, '乙');
+  });
+  it('retries a delayed rename destination without clearing an unrelated missing link', async () => {
+    const m = await open(
+      sample.replace('甲', '[[docs/Old.md|Plan]]').replace('乙', '[[docs/Absent.md]]')
+    );
+    mockDetails(m, async () => {});
+    m.links.record('docs/Old.md', 'docs/New.md');
+    m.reconcileLinks();
+    assert.equal(m.canUndo, false);
+    await m.app.vault.create('docs/New.md', '');
+    m.reconcileLinks();
+    assert.equal(m.state.data.notes[0].content, '[[docs/New.md|Plan]]');
+    assert.equal(m.state.data.notes[1].content, '[[docs/Absent.md]]');
+  });
+  it('pins explicit links even when the cache suggests a same-named file', async () => {
+    const m = await open(sample.replace('测试', '[[docs/Plan.md|Plan]]'));
+    mockDetails(m, async () => {});
+    const other = await m.app.vault.create('other/Plan.md', '');
+    m.app.metadataCache.getFirstLinkpathDest = () => other;
+    assert.equal(getLinkedTaskNote(m, m.state.children[0].children[0]), null);
+    m.links.record('other/Plan.md');
+    m.reconcileLinks();
+    assert.equal(m.canUndo, false);
+  });
+  it('never guesses a folder member from an already broken link', async () => {
+    const m = await open(sample.replace('甲', '[[docs/Missing.md|Plan]]'));
+    mockDetails(m, async () => {});
+    m.links.record('docs');
+    m.reconcileLinks();
+    assert.equal(m.canUndo, false);
+    assert.equal(m.state.data.notes[0].content, '[[docs/Missing.md|Plan]]');
   });
   it('reserves the project filename for the overview', async () => {
     const m = await open(sample.replace('测试', 'Demo-ideas'));

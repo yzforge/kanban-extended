@@ -34,8 +34,6 @@ import {
   createOrOpenTaskDetailNote,
   getLinkedProjectCanvas,
   getLinkedTaskNote,
-  missingLinks,
-  showAttachments,
   openExistingVaultFile,
 } from 'src/helpers/taskNoteService';
 import { bi, getLocaleCode, isChineseLocale } from 'src/lang/helpers';
@@ -194,13 +192,10 @@ const SwimlaneCard = memo(function SwimlaneCard({
   const linkedNote = getLinkedTaskNote(stateManager, item);
   const linkedCanvas = getLinkedProjectCanvas(stateManager, item.data.titleRaw);
   const primaryLinkedFile = linkedNote || linkedCanvas;
-  const missing = missingLinks(stateManager, item, linkedNote, linkedCanvas);
   const hasLinkedNote = !!linkedNote;
   const hasLinkedCanvas = !!linkedCanvas;
   const indicatorCount = (hasLinkedNote ? 1 : 0) + (hasLinkedCanvas ? 1 : 0);
-  const displayTitle = formatCardTitleForDisplay(item.data.title, {
-    unwrapStandaloneMdLink: hasLinkedNote || !!missing.length,
-  });
+  const displayTitle = formatCardTitleForDisplay(item.data.title);
 
   const onCreateOrOpenNote = useCallback(
     (e: MouseEvent) => {
@@ -291,20 +286,6 @@ const SwimlaneCard = memo(function SwimlaneCard({
             markdownString={displayTitle}
             searchQuery={searchQuery}
           />
-          {missing.length > 0 && (
-            <button
-              type="button"
-              className="kp-file-warning"
-              data-ignore-drag={true}
-              title={missing.join(', ')}
-              onClick={(e) => {
-                e.stopPropagation();
-                showAttachments({ stateManager, boardModifiers, item, path }, e);
-              }}
-            >
-              {bi('修复失效链接', 'Repair link')}
-            </button>
-          )}
         </div>
       </div>
 

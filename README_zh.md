@@ -7,6 +7,8 @@
 [![Release](https://img.shields.io/github/v/release/yzforge/kanban-extended?style=flat-square&color=6366f1)](https://github.com/yzforge/kanban-extended/releases)
 [![Obsidian](https://img.shields.io/badge/Obsidian-1.5%2B-7c3aed?style=flat-square)](https://obsidian.md)
 [![License: GPL v3](https://img.shields.io/badge/License-GPL--3.0-10b981?style=flat-square)](./LICENSE.md)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-Support-ff5e5b?style=flat-square&logo=ko-fi&logoColor=white)](https://ko-fi.com/notyetbut)
+[![爱发电](https://img.shields.io/badge/爱发电-支持作者-946ce6?style=flat-square)](https://ifdian.net/a/notyetbut)
 
 [English](./README.md) &nbsp;·&nbsp; **简体中文**
 
@@ -194,6 +196,17 @@ OBSIDIAN_PLUGIN_DIR="/path/to/vault/.obsidian/plugins/kanban-extended" npm run b
 2. 运行 `npm run release -- "提交说明"`。脚本按锁文件全新安装依赖，测试并构建，把三个产物的 SHA-256 摘要写入 `release-checksums.json`，再提交并一起推送主分支及本次标签。
 3. Actions 重新构建，摘要全部一致才发布。本地脚本等待成功，下载发行文件，核对内容及来源证明对应的提交和标签，备份旧程序后仅安装这三个文件。方便时重载 Obsidian。
 4. 若发布成功但安装中断，在同一标签对应的提交运行 `npm run release:install` 重试。若本地产物已变动，先执行 `npm run setup && npm run build`。仅本地验证时用 `build:deploy`。
+
+---
+
+## 支持作者
+
+Kanban Extended 是一款免费开源插件。如果它帮你提升了日常效率，欢迎通过以下方式请我喝杯咖啡，支持插件持续维护与更新：
+
+- [爱发电（微信 / 支付宝）](https://ifdian.net/a/notyetbut)
+- [Ko-fi（海外支持）](https://ko-fi.com/notyetbut)
+
+当然，给仓库点个 Star、反馈 Bug 或提出改进建议同样是非常宝贵的支持！
 
 ---
 

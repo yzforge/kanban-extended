@@ -7,6 +7,7 @@
 [![Release](https://img.shields.io/github/v/release/yzforge/kanban-extended?style=flat-square&color=6366f1)](https://github.com/yzforge/kanban-extended/releases)
 [![Obsidian](https://img.shields.io/badge/Obsidian-1.5%2B-7c3aed?style=flat-square)](https://obsidian.md)
 [![License: GPL v3](https://img.shields.io/badge/License-GPL--3.0-10b981?style=flat-square)](./LICENSE.md)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-Support-ff5e5b?style=flat-square&logo=ko-fi&logoColor=white)](https://ko-fi.com/notyetbut)
 
 **English** &nbsp;·&nbsp; [简体中文](./README_zh.md)
 
@@ -199,6 +200,17 @@ Set the existing installation once using `git config --local kanbanExtended.plug
 2. Run `npm run release -- "commit message"`. The command clean-installs, tests and builds, records the three SHA-256 digests in `release-checksums.json`, then commits and pushes the branch and version tag together.
 3. Actions verifies the digests before publishing. The local command waits, downloads the release, checks the bytes and signed provenance against the commit and tag, backs up the installed program under the Git directory and installs only those three files. Reload Obsidian when convenient.
 4. If the release succeeded but installation was interrupted, run `npm run release:install` from the same tagged commit. Restore local build outputs first with `npm run setup && npm run build` if needed. For local-only testing use `build:deploy`.
+
+---
+
+## Support
+
+Kanban Extended is free and open-source. If it saves you time in your daily workflow and you'd like to support ongoing maintenance and development:
+
+- [Support on Ko-fi](https://ko-fi.com/notyetbut) (International)
+- [Support on Afdian / 爱发电](https://ifdian.net/a/notyetbut) (China)
+
+Starring the repository, reporting bugs, or sharing ideas in Issues is also hugely appreciated!
 
 ---
 

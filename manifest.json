@@ -6,5 +6,9 @@
 	"description": "Single-file Markdown Kanban board with priority swimlanes, table view, and lightweight timeline for personal development.",
 	"author": "yzforge",
 	"authorUrl": "https://github.com/yzforge",
+	"fundingUrl": {
+		"Ko-fi": "https://ko-fi.com/notyetbut",
+		"Afdian (爱发电)": "https://ifdian.net/a/notyetbut"
+	},
 	"isDesktopOnly": false
 }

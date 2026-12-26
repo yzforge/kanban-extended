@@ -136,25 +136,31 @@ function getMdastExtensions(stateManager: StateManager) {
       }
     }),
     internalMarkdownLinks((node, isEmbed) => {
-      if (!node.url || /:\/\//.test(node.url) || !/.md$/.test(node.url)) {
+      if (!node.url || /:\/\//.test(node.url) || !/\.md(?:#.*)?$/i.test(node.url)) {
         return;
       }
 
+      let target: string;
+      try {
+        target = decodeURIComponent(node.url);
+      } catch {
+        return;
+      }
       const file = stateManager.app.metadataCache.getFirstLinkpathDest(
-        decodeURIComponent(node.url),
+        target.split('#')[0],
         stateManager.file.path
       );
 
       if (isEmbed) {
         node.type = 'embedLink';
         node.fileAccessor = {
-          target: decodeURIComponent(node.url),
+          target,
           isEmbed: true,
-          stats: file.stat,
+          stats: file?.stat,
         } as FileAccessor;
       } else {
         node.fileAccessor = {
-          target: decodeURIComponent(node.url),
+          target,
           isEmbed: false,
         } as FileAccessor;
 

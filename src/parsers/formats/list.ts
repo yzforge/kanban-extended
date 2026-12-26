@@ -35,7 +35,9 @@ import { hydrateItem, preprocessTitle } from '../helpers/hydrateBoard';
 import { extractInlineFields, taskFields } from '../helpers/inlineMetadata';
 import {
   addBlockId,
+  bodyIndentOf,
   dedentNewLines,
+  defaultBodyIndent,
   executeDeletion,
   indentNewLines,
   markRangeForDeletion,
@@ -50,7 +52,12 @@ interface TaskItem extends ListItem {
   checkChar?: string;
 }
 
-export function listItemToItemData(stateManager: StateManager, md: string, item: TaskItem) {
+export function listItemToItemData(
+  stateManager: StateManager,
+  md: string,
+  item: TaskItem,
+  indent?: string
+) {
   const moveTags = stateManager.getSetting('move-tags');
   const moveDates = stateManager.getSetting('move-dates');
   const priorityLevels = stateManager.getPriorityLevels();
@@ -62,10 +69,8 @@ export function listItemToItemData(stateManager: StateManager, md: string, item:
     startNode.type === 'paragraph'
       ? getNodeContentBoundary(startNode).start
       : startNode.position.start.offset;
-  const end =
-    endNode.type === 'paragraph'
-      ? getNodeContentBoundary(endNode).end
-      : endNode.position.end.offset;
+  // Keep paragraph-final IDs in the body. Only the title owns the parent ID.
+  const end = endNode.position.end.offset;
   const itemBoundary: ContentBoundary = { start, end };
 
   let itemContent = getStringFromBoundary(md, itemBoundary);
@@ -75,7 +80,22 @@ export function listItemToItemData(stateManager: StateManager, md: string, item:
     itemContent = '';
   }
 
-  let title = itemContent;
+  const bodyIndent = indent ?? bodyIndentOf(itemContent);
+  const original = itemContent;
+  // Only HTML line breaks represent legacy card separators. Leave literal
+  // <br> inside code untouched and keep offsets relative to the source AST.
+  const breaks: number[] = [];
+  if (itemContent.includes('<br>')) {
+    visit(item, 'html', (node) => {
+      if (node.value === '<br>') breaks.push(node.position.start.offset - start);
+    });
+  }
+  for (const offset of breaks.reverse()) {
+    itemContent = itemContent.slice(0, offset) + '\n' + itemContent.slice(offset + 4);
+  }
+  const firstLine = itemContent.split(/\r?\n/, 1)[0];
+  const blockId = firstLine.trimEnd().match(/\s+\^([a-zA-Z0-9-]+)$/)?.[1];
+  let title = removeBlockId(firstLine.trimEnd());
   let titleSearch = '';
 
   visit(
@@ -93,8 +113,10 @@ export function listItemToItemData(stateManager: StateManager, md: string, item:
   );
 
   const itemData: ItemData = {
-    titleRaw: removeBlockId(dedentNewLines(replaceBrs(itemContent))),
-    blockId: undefined,
+    titleRaw: dedentNewLines(title + itemContent.slice(firstLine.length), bodyIndent),
+    bodyIndent,
+    legacyContent: breaks.length ? original : undefined,
+    blockId,
     title: '',
     titleSearch,
     titleSearchRaw: titleSearch,
@@ -125,11 +147,7 @@ export function listItemToItemData(stateManager: StateManager, md: string, item:
     },
     (node, i, parent) => {
       const genericNode = node as ValueNode;
-
-      if (genericNode.type === 'blockid') {
-        itemData.blockId = genericNode.value;
-        return true;
-      }
+      if (node.position?.end?.offset > start + title.length) return true;
 
       if (
         genericNode.type === 'hashtag' &&
@@ -189,9 +207,7 @@ export function listItemToItemData(stateManager: StateManager, md: string, item:
         return true;
       }
 
-      // Body references are not the task's primary linked file.
       if (
-        node.position?.start?.line !== item.position?.start?.line ||
         itemData.metadata.fileAccessor ||
         !['wikilink', 'link', 'embedWikilink', 'embedLink'].includes(genericNode.type)
       )
@@ -208,23 +224,11 @@ export function listItemToItemData(stateManager: StateManager, md: string, item:
     }
   );
 
-  const fullPreprocessedTitle = preprocessTitle(
-    stateManager,
-    dedentNewLines(executeDeletion(title))
-  );
-  // Render crisp single-level task title across cards & tables while preserving full multi-line titleRaw losslessly
-  itemData.title = fullPreprocessedTitle.split(/\r?\n/)[0].trim();
-
-  const firstLineEnd = itemData.title.indexOf('\n');
+  itemData.title = preprocessTitle(stateManager, executeDeletion(title)).trim();
   const inlineFields = extractInlineFields(itemData.title, true);
 
   if (inlineFields?.length) {
-    const inlineMetadata = (itemData.metadata.inlineMetadata = inlineFields.reduce((acc, curr) => {
-      if (!taskFields.has(curr.key)) acc.push(curr);
-      else if (firstLineEnd <= 0 || curr.end < firstLineEnd) acc.push(curr);
-
-      return acc;
-    }, []));
+    const inlineMetadata = (itemData.metadata.inlineMetadata = inlineFields);
 
     const moveTaskData = stateManager.getSetting('move-task-metadata');
     const moveMetadata = stateManager.getSetting('inline-metadata-position') !== 'body';
@@ -319,6 +323,8 @@ export function astToUnhydratedBoard(
   const lanes: Lane[] = [];
   const archive: Item[] = [];
   const notes: ProjectNote[] = [];
+  let notesHeading: string;
+  let archiveHeading: string;
   root.children.forEach((child, index) => {
     if (child.type === 'heading') {
       const isArchive = isArchiveLane(child, root.children, index);
@@ -326,7 +332,7 @@ export function astToUnhydratedBoard(
       const headingBoundary = getNodeContentBoundary(child as Parent);
       const title = getStringFromBoundary(md, headingBoundary);
 
-      let shouldMarkItemsComplete = false;
+      let completionMarker: string;
 
       const list = getNextOfType(root.children, index, 'list', (child) => {
         if (child.type === 'heading') return false;
@@ -338,8 +344,8 @@ export function astToUnhydratedBoard(
             return false;
           }
 
-          if (childStr === t('Complete')) {
-            shouldMarkItemsComplete = true;
+          if (childStr === 'Complete' || childStr === '完成') {
+            completionMarker = md.slice(child.position.start.offset, child.position.end.offset);
             return true;
           }
         }
@@ -348,6 +354,7 @@ export function astToUnhydratedBoard(
       });
 
       if (isArchive) {
+        archiveHeading = title;
         if (list) {
           archive.push(
             ...(list as List).children.map((listItem) => {
@@ -364,6 +371,7 @@ export function astToUnhydratedBoard(
       }
 
       if (isNotes) {
+        notesHeading = title;
         if (list) {
           (list as List).children.forEach((listItem) => {
             const note = listItemToProjectNote(md, listItem);
@@ -381,7 +389,8 @@ export function astToUnhydratedBoard(
           id: generateInstanceId(),
           data: {
             ...parseLaneTitle(title),
-            shouldMarkItemsComplete,
+            shouldMarkItemsComplete: !!completionMarker,
+            completionMarker,
           },
         });
       } else {
@@ -398,7 +407,8 @@ export function astToUnhydratedBoard(
           id: generateInstanceId(),
           data: {
             ...parseLaneTitle(title),
-            shouldMarkItemsComplete,
+            shouldMarkItemsComplete: !!completionMarker,
+            completionMarker,
           },
         });
       }
@@ -413,6 +423,8 @@ export function astToUnhydratedBoard(
       settings,
       frontmatter,
       archive,
+      archiveHeading,
+      notesHeading,
       notes,
       isSearching: false,
       errors: [],
@@ -421,10 +433,16 @@ export function astToUnhydratedBoard(
 }
 
 export function updateItemContent(stateManager: StateManager, oldItem: Item, newContent: string) {
-  const md = `- [${oldItem.data.checkChar}] ${addBlockId(indentNewLines(newContent), oldItem)}`;
+  const indent = oldItem.data.bodyIndent ?? defaultBodyIndent();
+  const md = `- [${oldItem.data.checkChar}] ${addBlockId(indentNewLines(newContent, indent), oldItem)}`;
 
   const ast = parseFragment(stateManager, md);
-  const itemData = listItemToItemData(stateManager, md, (ast.children[0] as List).children[0]);
+  const itemData = listItemToItemData(
+    stateManager,
+    md,
+    (ast.children[0] as List).children[0],
+    indent
+  );
   const newItem = update(oldItem, {
     data: {
       $set: itemData,
@@ -446,9 +464,15 @@ export function newItem(
   checkChar: string,
   forceEdit?: boolean
 ) {
-  const md = `- [${checkChar}] ${indentNewLines(newContent)}`;
+  const indent = defaultBodyIndent();
+  const md = `- [${checkChar}] ${indentNewLines(newContent, indent)}`;
   const ast = parseFragment(stateManager, md);
-  const itemData = listItemToItemData(stateManager, md, (ast.children[0] as List).children[0]);
+  const itemData = listItemToItemData(
+    stateManager,
+    md,
+    (ast.children[0] as List).children[0],
+    indent
+  );
 
   itemData.forceEditMode = !!forceEdit;
 
@@ -475,7 +499,9 @@ export function reparseBoard(stateManager: StateManager, board: Board) {
           return update(lane, {
             children: {
               $set: lane.children.map((item) => {
-                return updateItemContent(stateManager, item, item.data.titleRaw);
+                const parsed = updateItemContent(stateManager, item, item.data.titleRaw);
+                parsed.data.legacyContent = item.data.legacyContent;
+                return parsed;
               }),
             },
           });
@@ -489,7 +515,10 @@ export function reparseBoard(stateManager: StateManager, board: Board) {
 }
 
 function itemToMd(item: Item) {
-  return `- [${item.data.checkChar}] ${addBlockId(indentNewLines(item.data.titleRaw), item)}`;
+  const content =
+    item.data.legacyContent ??
+    addBlockId(indentNewLines(item.data.titleRaw, item.data.bodyIndent), item);
+  return `- [${item.data.checkChar}] ${content}`;
 }
 
 function laneToMd(lane: Lane) {
@@ -500,7 +529,7 @@ function laneToMd(lane: Lane) {
   lines.push('');
 
   if (lane.data.shouldMarkItemsComplete) {
-    lines.push(completeString);
+    lines.push(lane.data.completionMarker || completeString);
   }
 
   lane.children.forEach((item) => {
@@ -514,10 +543,10 @@ function laneToMd(lane: Lane) {
   return lines.join('\n');
 }
 
-function notesToMd(notes: ProjectNote[] | undefined) {
+function notesToMd(notes: ProjectNote[] | undefined, heading: string) {
   if (!notes?.length) return '';
 
-  const heading = bi('便签', 'Notes');
+  heading ||= bi('便签', 'Notes');
   const lines: string[] = [archiveString, '', `## ${heading}`, ''];
 
   notes.forEach((note) => {
@@ -531,9 +560,9 @@ function notesToMd(notes: ProjectNote[] | undefined) {
   return lines.join('\n');
 }
 
-function archiveToMd(archive: Item[]) {
+function archiveToMd(archive: Item[], heading: string) {
   if (archive.length) {
-    const lines: string[] = [archiveString, '', `## ${t('Archive')}`, ''];
+    const lines: string[] = [archiveString, '', `## ${heading || t('Archive')}`, ''];
 
     archive.forEach((item) => {
       lines.push(itemToMd(item));
@@ -552,11 +581,11 @@ export function boardToMd(board: Board) {
 
   const frontmatter = ['---', '', stringifyYaml(board.data.frontmatter), '---', '', ''].join('\n');
 
-  return (
+  const markdown =
     frontmatter +
     lanes +
-    notesToMd(board.data.notes) +
-    archiveToMd(board.data.archive) +
-    settingsToCodeblock(board)
-  );
+    notesToMd(board.data.notes, board.data.notesHeading) +
+    archiveToMd(board.data.archive, board.data.archiveHeading) +
+    settingsToCodeblock(board);
+  return board.data.crlf ? markdown.replace(/\r?\n/g, '\r\n') : markdown;
 }

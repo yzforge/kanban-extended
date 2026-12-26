@@ -32,11 +32,15 @@ export function getNormalizedPath(path: string): NormalizedPath {
   };
 }
 
-export function applyCheckboxIndexes(dom: HTMLElement) {
-  const checkboxes = dom.querySelectorAll('.task-list-item-checkbox');
+export function localCheckboxes(dom: Element) {
+  return Array.from(dom.querySelectorAll<HTMLElement>('.task-list-item-checkbox')).filter(
+    el => !el.dataset.src && !el.closest('.markdown-embed')
+  );
+}
 
-  checkboxes.forEach((el, i) => {
-    (el as HTMLElement).dataset.checkboxIndex = i.toString();
+export function applyCheckboxIndexes(dom: HTMLElement) {
+  localCheckboxes(dom).forEach((el, index) => {
+    el.dataset.checkboxIndex = String(index);
   });
 }
 

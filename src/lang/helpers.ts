@@ -4,6 +4,17 @@ import en, { Lang } from './locale/en';
 import zhCN from './locale/zh-cn';
 
 export type LocaleCode = 'zh' | 'en';
+export type PluginLanguageSetting = 'auto' | 'zh' | 'en';
+
+let languageOverride: PluginLanguageSetting = 'auto';
+
+export function setPluginLanguage(lang?: PluginLanguageSetting | string | null): void {
+  if (lang === 'zh' || lang === 'en' || lang === 'auto') {
+    languageOverride = lang;
+  } else {
+    languageOverride = 'auto';
+  }
+}
 
 function detectObsidianLanguage(): string {
   const getLanguageFn = (obsidian as unknown as { getLanguage?: () => string }).getLanguage;
@@ -30,6 +41,8 @@ function detectObsidianLanguage(): string {
 }
 
 export function isChineseLocale(): boolean {
+  if (languageOverride === 'zh') return true;
+  if (languageOverride === 'en') return false;
   const normalized = detectObsidianLanguage().trim().toLowerCase();
   return normalized === 'zh' || normalized.startsWith('zh-');
 }

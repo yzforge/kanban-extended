@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 // Compile the same source and Less as the plugin. No dev server or files in the vault.
-export async function bundle() {
+export async function bundle(codeMirror = false) {
   const { outputFiles } = await build({
     entryPoints: ['tests/visual/board.jsx', 'src/styles.less'],
     bundle: true,
@@ -22,7 +22,11 @@ export async function bundle() {
         name: 'obsidian-editor',
         setup(b) {
           b.onResolve(
-            { filter: /\/(MarkdownRenderer\/MarkdownRenderer|Editor\/MarkdownEditor)$/ },
+            {
+              filter: codeMirror
+                ? /\/MarkdownRenderer\/MarkdownRenderer$/
+                : /\/(MarkdownRenderer\/MarkdownRenderer|Editor\/MarkdownEditor)$/,
+            },
             () => ({ path: resolve('tests/visual/editor.jsx') })
           );
         },

@@ -161,7 +161,77 @@ Object.defineProperties(Array.prototype, {
   contains: { value: Array.prototype.includes },
 });
 export class Vault {}
-export class Setting {}
+export class Setting {
+  constructor(el) {
+    this.el = el;
+  }
+  setName(name) {
+    this.name = name;
+    return this;
+  }
+  setDesc() {
+    return this;
+  }
+  addDropdown(configure) {
+    const select = this.el.appendChild(document.createElement('select'));
+    select.setAttribute('aria-label', this.name);
+    configure({
+      addOption: (key, label) => select.add(new Option(label, key)),
+      setValue: (value) => {
+        select.value = value;
+      },
+      onChange: (callback) => {
+        select.onchange = () => callback(select.value);
+      },
+    });
+    return this;
+  }
+  addExtraButton(configure) {
+    const el = this.el.appendChild(document.createElement('button'));
+    configure({
+      setIcon() {
+        return this;
+      },
+      setTooltip(label) {
+        el.textContent = label;
+        return this;
+      },
+      onClick(callback) {
+        el.onclick = callback;
+      },
+    });
+    return this;
+  }
+}
+export class EditorSuggest {}
+export class Component {
+  dispose = [];
+  load() {
+    this._loaded = true;
+    this.onload();
+  }
+  unload() {
+    this._loaded = false;
+    this.dispose.splice(0).forEach((clear) => clear());
+    this.onunload();
+  }
+  registerDomEvent(el, name, fn, opts) {
+    el.addEventListener(name, fn, opts);
+    this.dispose.push(() => el.removeEventListener(name, fn, opts));
+  }
+}
+export class MarkdownRenderer {
+  static async render(app, text, el) {
+    el.textContent = text;
+  }
+}
+window.createDiv = (className) => Object.assign(document.createElement('div'), { className });
+HTMLElement.prototype.empty = function () {
+  this.replaceChildren();
+};
+HTMLElement.prototype.findAll = function (s) {
+  return Array.from(this.querySelectorAll(s));
+};
 export class Keymap {}
 export const getLinkpath = (text) => text.split('#')[0];
 export const parseLinktext = (text) => ({ path: getLinkpath(text), subpath: '' });

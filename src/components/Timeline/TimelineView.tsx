@@ -17,6 +17,7 @@ import {
   computeTimelineRange,
   getTimelineBarGeometry,
 } from 'src/helpers/tableAndTimeline';
+import { parseBodySubtasks } from 'src/helpers/cardBody';
 import {
   PriorityLevel,
   isCompletedLane, scheduleOptions,
@@ -28,11 +29,13 @@ import {
   getSemanticStatusTone,
   getSemanticTagTone,
   stripAllMetadataForDisplay,
+  taskBody,
 } from 'src/helpers/taskMetadata';
 import { bi, getLocaleCode, isChineseLocale } from 'src/lang/helpers';
 import { defaultDateTrigger } from 'src/settingHelpers';
 
 import { Icon } from '../Icon/Icon';
+import { CardBodyBadge } from '../Item/CardBody';
 import { ItemCheckbox } from '../Item/ItemCheckbox';
 import { KanbanContext, SearchContext } from '../context';
 import { Board, Item } from '../types';
@@ -449,7 +452,15 @@ export const TimelineView = memo(function TimelineView({
                   const schedule = geom.isMilestone
                     ? bi(`截止 ${end}`, `Due ${end}`)
                     : bi(`${start} 至 ${end} · 共 ${span} 天`, `${start} – ${end} · ${span} days`);
-                  const tooltip = [entry.displayTitle, schedule,
+                  const subtasks = parseBodySubtasks(taskBody(entry.item.data.titleRaw));
+                  const tooltip = [
+                    entry.displayTitle,
+                    schedule,
+                    subtasks.total > 0 &&
+                      bi(
+                        `子任务 ${subtasks.completed}/${subtasks.total}`,
+                        `Subtasks ${subtasks.completed}/${subtasks.total}`
+                      ),
                     urgency === 'overdue' && bi('已逾期', 'Overdue'),
                     urgency === 'completed' && bi('已完成', 'Completed'),
                   ].filter(Boolean).join(' · ');
@@ -497,6 +508,18 @@ export const TimelineView = memo(function TimelineView({
                         <span className="kp-tl-row-title" title={entry.displayTitle}>
                           {entry.displayTitle}
                         </span>
+                        <CardBodyBadge
+                          titleRaw={entry.item.data.titleRaw}
+                          onClick={() =>
+                            openTaskModal?.({
+                              mode: 'edit',
+                              laneIndex: entry.laneIndex,
+                              path,
+                              item: entry.item,
+                              focusTitle: false,
+                            })
+                          }
+                        />
                         <span
                           className={classcat([
                             'kp-tl-lane-chip',
@@ -542,7 +565,7 @@ export const TimelineView = memo(function TimelineView({
                               left: `${geom.leftPx}px`,
                               width: `${Math.max(geom.widthPx, 28)}px`,
                             }}
-                            title={tooltip} aria-label={tooltip}
+                            aria-label={tooltip}
                             onPointerDown={(e: any) => startBarDrag(entry, 'move', e)}
                             // eslint-disable-next-line react/no-unknown-property -- Preact uses native onDblClick event prop
                             onDblClick={() =>
@@ -582,7 +605,7 @@ export const TimelineView = memo(function TimelineView({
                               left: `${geom.leftPx + 2}px`,
                               width: `${Math.max(geom.widthPx - 4, 24)}px`,
                             }}
-                            title={tooltip} aria-label={tooltip}
+                            aria-label={tooltip}
                             onPointerDown={(e: any) => startBarDrag(entry, 'move', e)}
                             // eslint-disable-next-line react/no-unknown-property -- Preact uses native onDblClick event prop
                             onDblClick={() =>
@@ -663,6 +686,13 @@ export const TimelineView = memo(function TimelineView({
                     </span>
                   )}
                   <span className="kp-tl-unscheduled-title">{entry.displayTitle}</span>
+                  <CardBodyBadge
+                    titleRaw={entry.item.data.titleRaw}
+                    onClick={() => openTaskModal?.({
+                      mode: 'edit', laneIndex: entry.laneIndex, path,
+                      item: entry.item, focusTitle: false,
+                    })}
+                  />
                   {entry.tags.length > 0 && (
                     <div className="kp-tl-unscheduled-tags">
                       {entry.tags.map((tag) => (

@@ -28,9 +28,10 @@ import { bi, getLocaleCode } from 'src/lang/helpers';
 import { getTaskStatusDone } from 'src/parsers/helpers/inlineMetadata';
 import { defaultDateTrigger } from 'src/settingHelpers';
 
+import { MarkdownEditor } from '../Editor/MarkdownEditor';
 import { Icon } from '../Icon/Icon';
 import { KanbanContext, TaskModalRequest } from '../context';
-import { collectBoardTagCounts } from '../helpers';
+import { c, collectBoardTagCounts } from '../helpers';
 import { Board } from '../types';
 
 export interface TaskEditModalProps {
@@ -109,11 +110,12 @@ export const TaskEditModal = memo(function TaskEditModal({
   // Set initial focus before the first paint. A deferred effect can steal
   // focus back from the description after the user has started typing.
   useLayoutEffect(() => {
+    if (request.focusTitle === false && initialBody.trim()) return;
     inputRef.current?.focus();
     if (isEdit && inputRef.current) {
       inputRef.current.select();
     }
-  }, [isEdit]);
+  }, [isEdit, request.focusTitle]);
 
   const presetTags = (stateManager.getSetting('preset-tags') as string[] | undefined) || [
     ...getDefaultPresetTags(getLocaleCode()),
@@ -405,14 +407,36 @@ export const TaskEditModal = memo(function TaskEditModal({
           </div>
           <details className="kp-task-description" open={!!initialBody}>
             <summary>{bi('任务正文', 'Task description')}</summary>
-            <textarea
-              className="kp-notes-textarea"
-              rows={4}
-              aria-label={bi('任务正文', 'Task description')}
-              placeholder={bi('补充说明或 Markdown 列表…', 'Add notes or a Markdown list…')}
-              value={body}
-              onInput={(e) => setBody(e.currentTarget.value)}
-            />
+            <div className="kp-modal-body-editor-wrap">
+              <MarkdownEditor
+                className={classcat([c('item-input'), 'kp-modal-body-editor'])}
+                ariaLabel={bi('任务正文', 'Task description')}
+                placeholder={bi(
+                  '支持实时预览、子清单 (- [ ] ...) 与直接粘贴图片 (Cmd/Ctrl+V)…',
+                  'Live Preview Markdown — supports checklists (- [ ] ...) and pasting images (Cmd/Ctrl+V)…'
+                )}
+                value={body}
+                focusOnMount={false}
+                onEnter={(_cm, mod) => {
+                  if (mod) {
+                    void handleSubmit();
+                    return true;
+                  }
+                  return false;
+                }}
+                onEscape={() => {
+                  if (!saving.current) onClose();
+                }}
+                onSubmit={() => {
+                  void handleSubmit();
+                }}
+                onChange={(update) => {
+                  if (update.docChanged) {
+                    setBody(update.state.doc.toString());
+                  }
+                }}
+              />
+            </div>
             {hasLinkedNote && (
               <div className="kp-form-hint">
                 {bi('正文保存在看板中，编辑不会修改已关联的文档。', 'Edits stay on the board and do not change the linked note.')}

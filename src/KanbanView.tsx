@@ -20,6 +20,7 @@ import { c } from './components/helpers';
 import { Board } from './components/types';
 import { getParentWindow } from './dnd/util/getWindow';
 import { gotoNextDailyNote, gotoPrevDailyNote, hasFrontmatterKeyRaw } from './helpers';
+import { taskBody } from './helpers/taskMetadata';
 import { bindMarkdownEvents } from './helpers/renderMarkdown';
 import { PromiseQueue } from './helpers/util';
 import { t } from './lang/helpers';
@@ -105,6 +106,7 @@ export class KanbanView extends TextFileView implements HoverParent {
       seenKeys.add(lane.id);
       lane.children.forEach((item) => {
         seenKeys.add(item.id);
+        if (taskBody(item.data.titleRaw).trim()) seenKeys.add(`${item.id}:body`);
       });
     });
 
@@ -252,6 +254,7 @@ export class KanbanView extends TextFileView implements HoverParent {
     if (clear) {
       this.activeEditor = null;
       this.previewQueue.clear();
+      this.previewCache.forEach(preview => this.removeChild(preview));
       this.previewCache.clear();
       this.emitter.emit('queueEmpty');
       Object.values(this.actionButtons).forEach((b) => b.remove());
@@ -319,16 +322,10 @@ export class KanbanView extends TextFileView implements HoverParent {
       this,
       {
         onSettingsChange: (settings) => {
-          const updatedBoard = update(board, {
-            data: {
-              settings: {
-                $set: settings,
-              },
-            },
-          });
-
-          // Save to disk, compute text of new board
-          stateManager.setState(updatedBoard);
+          // A debounced setting must not overwrite edits in another pane.
+          stateManager.setState(current => update(current, {
+            data: { settings: { $set: settings } },
+          }));
         },
       },
       board.data.settings

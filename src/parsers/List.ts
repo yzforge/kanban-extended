@@ -45,8 +45,12 @@ export class ListFormat implements BaseFormat {
   }
 
   mdToBoard(md: string) {
+    // Parse and edit with LF offsets, then restore the board's line endings on save.
+    const crlf = md.match(/\r?\n/)?.[0] === '\r\n';
+    if (crlf) md = md.replace(/\r\n/g, '\n');
     const { ast, settings, frontmatter } = parseMarkdown(this.stateManager, md);
     const newBoard = astToUnhydratedBoard(this.stateManager, settings, frontmatter, ast, md);
+    newBoard.data.crlf = crlf;
     const { state } = this.stateManager;
     const dv = getDataviewAPI();
 

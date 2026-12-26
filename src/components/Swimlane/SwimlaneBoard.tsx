@@ -36,16 +36,19 @@ import {
   getLinkedTaskNote,
   openExistingVaultFile,
 } from 'src/helpers/taskNoteService';
-import { bi, getLocaleCode, isChineseLocale } from 'src/lang/helpers';
+import { bi, getLocaleCode, isChineseLocale, t } from 'src/lang/helpers';
+import { useInlineCardEditor } from '../Item/useInlineCardEditor';
 
+import { MarkdownEditor } from '../Editor/MarkdownEditor';
 import { Icon } from '../Icon/Icon';
+import { CardBody } from '../Item/CardBody';
 import { ItemCheckbox } from '../Item/ItemCheckbox';
 import { Tags } from '../Item/ItemContent';
 import { useItemMenu } from '../Item/ItemMenu';
 import { MarkdownRenderer } from '../MarkdownRenderer/MarkdownRenderer';
 import { KanbanContext, SearchContext } from '../context';
 import { c } from '../helpers';
-import { Board, EditState, EditingState, Item } from '../types';
+import { Board, EditingState, Item } from '../types';
 
 const ZOOM_LEVELS = [0.8, 0.9, 1, 1.1] as const;
 const DRAG_THRESHOLD_PX = 5;
@@ -103,9 +106,11 @@ const SwimlaneCard = memo(function SwimlaneCard({
   onCardPointerDown,
 }: SwimlaneCardProps) {
   const { stateManager, boardModifiers, openTaskModal } = useContext(KanbanContext);
-  const [, setEditState] = useState<EditState>(EditingState.cancel);
+  const inline = useInlineCardEditor(item);
+  const { setEditState } = inline;
   const path = useMemo(() => [laneIndex, laneItemIndex], [laneIndex, laneItemIndex]);
   const titlePointerStartRef = useRef<{ x: number; y: number } | null>(null);
+  const isCardEditing = !!inline.editorProps;
 
   const onOpenQuickEdit = useCallback(() => {
     if (openTaskModal) {
@@ -127,17 +132,9 @@ const SwimlaneCard = memo(function SwimlaneCard({
     path,
   });
 
-  const onDoubleClick: JSX.MouseEventHandler<HTMLDivElement> = useCallback(
-    (e) => {
-      const target = e.target as HTMLElement | null;
-      if (target?.closest('a, input, button, .clickable-icon')) return;
-      onOpenQuickEdit();
-    },
-    [onOpenQuickEdit]
-  );
-
   const onContextMenu: JSX.MouseEventHandler<HTMLDivElement> = useCallback(
     (e) => {
+      if (isCardEditing) return;
       const target = e.target as HTMLElement | null;
       if (
         target instanceof HTMLAnchorElement &&
@@ -147,14 +144,14 @@ const SwimlaneCard = memo(function SwimlaneCard({
       }
       showItemMenu(e);
     },
-    [showItemMenu]
+    [isCardEditing, showItemMenu]
   );
 
   const onPointerDown = useCallback(
     (e: PointerEvent) => {
-      if (e.button !== 0) return;
+      if (isCardEditing || e.button !== 0) return;
       const target = e.target as HTMLElement | null;
-      if (target?.closest('a, input, button, .clickable-icon, .task-list-item-checkbox')) {
+      if (target?.closest('a, input, button, .clickable-icon, .task-list-item-checkbox, .kp-card-body')) {
         return;
       }
       const cardEl = e.currentTarget as HTMLElement;
@@ -238,56 +235,103 @@ const SwimlaneCard = memo(function SwimlaneCard({
         'kp-swimlane-card',
         {
           'is-completed': item.data.checked,
+          'is-editing': isCardEditing,
           'is-dragging': isDragging,
           'is-drop-before': dropPosition === 'before',
           'is-drop-after': dropPosition === 'after',
-          'kp-has-one-indicator': indicatorCount === 1,
-          'kp-has-two-indicators': indicatorCount === 2,
+          'kp-has-one-indicator': !isCardEditing && indicatorCount === 1,
+          'kp-has-two-indicators': !isCardEditing && indicatorCount === 2,
         },
       ])}
       // eslint-disable-next-line react/no-unknown-property -- Preact uses native onDblClick event prop
-      onDblClick={onDoubleClick}
+      onDblClick={inline.onDoubleClick(onOpenQuickEdit)}
       onContextMenu={onContextMenu}
       onPointerDown={onPointerDown as any}
     >
-      <div className="kp-swimlane-card-top">
-        <ItemCheckbox
-          boardModifiers={boardModifiers}
-          item={item}
-          path={path}
-          shouldMarkItemsComplete={shouldMarkItemsComplete}
-          stateManager={stateManager}
-        />
+      {isCardEditing ? (
         <div
-          className={classcat([
-            'kp-swimlane-card-body',
-            'kp-item-title-row',
-            { 'has-linked-detail': !!primaryLinkedFile },
-          ])}
-          onPointerDown={(e) => {
-            if (!primaryLinkedFile || e.button !== 0) return;
-            titlePointerStartRef.current = { x: e.clientX, y: e.clientY };
-          }}
-          onClick={(e) => {
-            if (!primaryLinkedFile) return;
-            const target = e.target as HTMLElement | null;
-            if (target?.closest('a, button, input, .clickable-icon')) return;
-            const start = titlePointerStartRef.current;
-            titlePointerStartRef.current = null;
-            if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5) return;
-            if (activeWindow.getSelection()?.toString()) return;
-            e.stopPropagation();
-            void openExistingVaultFile(stateManager, primaryLinkedFile);
-          }}
+          ref={inline.clickOutsideRef}
+          className="kp-swimlane-inline-edit"
+          data-ignore-drag={true}
         >
-          <MarkdownRenderer
-            entityId={item.id}
-            className={c('item-markdown')}
-            markdownString={displayTitle}
-            searchQuery={searchQuery}
-          />
+          <div className="kp-swimlane-inline-edit-bar">
+            <button
+              type="button"
+              className={classcat([
+                'kp-card-action-btn clickable-icon',
+                c('ignore-click-outside'),
+              ])}
+              aria-label={bi('保存卡片', 'Save card')}
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                e.stopPropagation();
+                inline.save();
+              }}
+            >
+              <Icon name="lucide-check" />
+            </button>
+            <button
+              type="button"
+              className={classcat([
+                'kp-card-action-btn clickable-icon',
+                c('ignore-click-outside'),
+              ])}
+              aria-label={t('Cancel')}
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                e.stopPropagation();
+                setEditState(EditingState.cancel);
+              }}
+            >
+              <Icon name="lucide-x" />
+            </button>
+          </div>
+          <MarkdownEditor {...inline.editorProps} />
         </div>
-      </div>
+      ) : (
+        <>
+          <div className="kp-swimlane-card-top">
+            <ItemCheckbox
+              boardModifiers={boardModifiers}
+              item={item}
+              path={path}
+              shouldMarkItemsComplete={shouldMarkItemsComplete}
+              stateManager={stateManager}
+            />
+            <div
+              className={classcat([
+                'kp-swimlane-card-body',
+                'kp-item-title-row',
+                { 'has-linked-detail': !!primaryLinkedFile },
+              ])}
+              onPointerDown={(e) => {
+                if (!primaryLinkedFile || e.button !== 0) return;
+                titlePointerStartRef.current = { x: e.clientX, y: e.clientY };
+              }}
+              onClick={(e) => {
+                if (!primaryLinkedFile) return;
+                const target = e.target as HTMLElement | null;
+                if (target?.closest('a, button, input, .clickable-icon')) return;
+                const start = titlePointerStartRef.current;
+                titlePointerStartRef.current = null;
+                if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5) return;
+                if (activeWindow.getSelection()?.toString()) return;
+                e.stopPropagation();
+                void openExistingVaultFile(stateManager, primaryLinkedFile);
+              }}
+            >
+              <MarkdownRenderer
+                entityId={item.id}
+                className={c('item-markdown')}
+                markdownString={displayTitle}
+                searchQuery={searchQuery}
+              />
+            </div>
+          </div>
+
+          <CardBody item={item} searchQuery={searchQuery} compact={true} />
+        </>
+      )}
 
       {hasFooter && (
         <div className="kp-card-pills kp-swimlane-card-pills">
@@ -306,12 +350,13 @@ const SwimlaneCard = memo(function SwimlaneCard({
         </div>
       )}
 
-      <div
-        className={classcat([
-          'kp-swimlane-card-actions',
-          { 'has-linked-indicators': indicatorCount > 0 },
-        ])}
-      >
+      {!isCardEditing && (
+        <div
+          className={classcat([
+            'kp-swimlane-card-actions',
+            { 'has-linked-indicators': indicatorCount > 0 },
+          ])}
+        >
         <button
           type="button"
           className={classcat([
@@ -365,6 +410,7 @@ const SwimlaneCard = memo(function SwimlaneCard({
           <Icon name="lucide-more-vertical" />
         </button>
       </div>
+      )}
     </div>
   );
 });

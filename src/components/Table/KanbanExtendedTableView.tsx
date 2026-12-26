@@ -43,6 +43,7 @@ import { bi, getLocaleCode } from 'src/lang/helpers';
 import { defaultDateTrigger } from 'src/settingHelpers';
 
 import { Icon } from '../Icon/Icon';
+import { CardBodyBadge } from '../Item/CardBody';
 import { ItemCheckbox } from '../Item/ItemCheckbox';
 import { MarkdownRenderer } from '../MarkdownRenderer/MarkdownRenderer';
 import { KanbanContext, SearchContext } from '../context';
@@ -497,6 +498,18 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
                             searchQuery={search?.query || undefined}
                           />
                         </div>
+                        <CardBodyBadge
+                          titleRaw={row.item.data.titleRaw}
+                          onClick={() =>
+                            openTaskModal?.({
+                              mode: 'edit',
+                              laneIndex: row.laneIndex,
+                              path,
+                              item: row.item,
+                              focusTitle: false,
+                            })
+                          }
+                        />
                         <div className="kp-table-title-actions">
                           <button
                             type="button"

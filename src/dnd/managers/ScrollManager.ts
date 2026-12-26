@@ -128,7 +128,7 @@ export class ScrollManager {
 
     this.observerQueue.length = 0;
     this.handleEntityUnregistration();
-    this.observer.disconnect();
+    this.observer?.disconnect();
     this.unbindScrollHandlers();
     this.scrollEl.removeEventListener('scroll', this.onScroll);
     this.dndManager.emitter.off('scrollResize', this.onScroll);

@@ -14,7 +14,7 @@ export function markRangeForDeletion(str: string, range: { start: number; end: n
   while (start > 0 && str[start - 1] === ' ') start--;
 
   let end = range.end;
-  while (end < len - 1 && str[end + 1] === ' ') end++;
+  while (end < len && str[end] === ' ') end++;
 
   return str.slice(0, start) + '\u0000'.repeat(end - start) + str.slice(end);
 }
@@ -31,9 +31,27 @@ export function replaceBrs(str: string) {
   return str.replace(/<br>/g, '\n').trim();
 }
 
-export function indentNewLines(str: string) {
-  const useTab = (app.vault as any).getConfig('useTab');
-  return str.trim().replace(/(?:\r\n|\n)/g, useTab ? '\n\t' : '\n    ');
+export function defaultBodyIndent(): string {
+  return (app.vault as any).getConfig('useTab') ? '\t' : '    ';
+}
+
+// Remove a single shared list continuation prefix. Stripping four spaces
+// independently from each line reverses nesting on two-space boards.
+export function bodyIndentOf(raw: string): string | undefined {
+  const lines = raw
+    .split(/\r?\n/)
+    .slice(1)
+    .filter((line) => line.trim());
+  if (!lines.length) return undefined;
+  if (lines.every((line) => line.startsWith('\t'))) return '\t';
+  for (const prefix of ['    ', '   ', '  ']) {
+    if (lines.every((line) => line.startsWith(prefix))) return prefix;
+  }
+  return undefined;
+}
+
+export function indentNewLines(str: string, indent = defaultBodyIndent()) {
+  return str.trim().replace(/\r?\n(?=[^\r\n])/g, '\n' + indent);
 }
 
 export function addBlockId(str: string, item: Item) {
@@ -53,8 +71,12 @@ export function removeBlockId(str: string) {
   return lines.join('\n');
 }
 
-export function dedentNewLines(str: string) {
-  return str.trim().replace(/(?:\r\n|\n)(?: {4}|\t)/g, '\n');
+export function dedentNewLines(str: string, indent = bodyIndentOf(str)) {
+  return str
+    .trim()
+    .split(/\r?\n/)
+    .map((line, i) => (i && indent && line.startsWith(indent) ? line.slice(indent.length) : line))
+    .join('\n');
 }
 
 export function parseLaneTitle(str: string) {

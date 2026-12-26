@@ -16,6 +16,7 @@ export enum LaneSort {
 
 export interface LaneData {
   shouldMarkItemsComplete?: boolean;
+  completionMarker?: string;
   title: string;
   maxItems?: number;
   dom?: HTMLDivElement;
@@ -85,6 +86,8 @@ export interface ItemMetadata {
 
 export interface ItemData {
   blockId?: string;
+  bodyIndent?: string;
+  legacyContent?: string;
   checked: boolean;
   checkChar: string;
   title: string;
@@ -111,6 +114,9 @@ export interface BoardData {
   settings: KanbanSettings;
   frontmatter: Record<string, number | string | Array<number | string>>;
   archive: Item[];
+  crlf?: boolean;
+  archiveHeading?: string;
+  notesHeading?: string;
   notes: ProjectNote[];
   errors: ErrorReport[];
 }
@@ -187,8 +193,8 @@ export enum EditingState {
 
 export type EditState = EditCoordinates | EditingState;
 
-export function isEditing(state: EditState): state is EditCoordinates {
-  if (state === null) return false;
+export function isEditing(state: EditState | null | undefined): state is EditCoordinates {
+  if (state == null) return false;
   if (typeof state === 'number') return false;
-  return true;
+  return typeof state.x === 'number' && typeof state.y === 'number';
 }

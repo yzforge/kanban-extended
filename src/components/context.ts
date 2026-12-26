@@ -16,6 +16,7 @@ export interface TaskModalRequest {
   path?: Path;
   item?: Item;
   defaultPriority?: PriorityLevel | null;
+  focusTitle?: boolean;
 }
 
 export interface KanbanContextProps {

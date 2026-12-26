@@ -1,4 +1,4 @@
-import { insertBlankLine } from '@codemirror/commands';
+import { defaultKeymap, history, historyKeymap, insertNewline } from '@codemirror/commands';
 import { EditorSelection, Extension, Prec } from '@codemirror/state';
 import { EditorView, ViewUpdate, keymap, placeholder as placeholderExt } from '@codemirror/view';
 import classcat from 'classcat';
@@ -25,6 +25,7 @@ interface MarkdownEditorProps {
   value?: string;
   className: string;
   placeholder?: string;
+  ariaLabel?: string;
   focusOnMount?: boolean;
 }
 
@@ -108,13 +109,62 @@ export function MarkdownEditor({
   value,
   placeholder,
   focusOnMount,
+  ariaLabel,
 }: MarkdownEditorProps) {
   const { view, stateManager } = useContext(KanbanContext);
   const elRef = useRef<HTMLDivElement>();
   const internalRef = useRef<EditorView>();
 
+  // CodeMirror keeps its extensions for the lifetime of the editor.
+  // Event handlers must read the latest form state without recreating it.
+  const handlers = useRef({ onChange, onEnter, onEscape, onPaste });
+  handlers.current = { onChange, onEnter, onEscape, onPaste };
+
   useEffect(() => {
-    class Editor extends view.plugin.MarkdownEditor {
+    const host = elRef.current;
+    const win = host.win;
+    let focusTimer: number;
+    let insertTimer: number;
+    const app = getEditorAppProxy(view);
+    let editor: any;
+    const controller = getMarkdownController(view, () => editor?.editor);
+    const enter = (mod: boolean, shift: boolean) => (cm: EditorView) => {
+      if (cm.composing) return false;
+      if (handlers.current.onEnter(cm, mod, shift)) return true;
+      if (
+        editor?.editor?.newlineAndIndentContinueMarkdownList &&
+        (app.vault as any).getConfig('smartIndentList')
+      ) {
+        editor.editor.newlineAndIndentContinueMarkdownList();
+        return true;
+      }
+      return insertNewline(cm);
+    };
+    const shared: Extension[] = [
+      Prec.highest(
+        keymap.of([
+          { key: 'Enter', run: enter(false, false), shift: enter(false, true) },
+          { key: 'Mod-Enter', run: enter(true, false), shift: enter(true, true) },
+          {
+            key: 'Escape',
+            run: (cm) => {
+              if (cm.composing) return false;
+              handlers.current.onEscape(cm);
+              return true;
+            },
+          },
+        ])
+      ),
+      Prec.high(
+        EditorView.domEventHandlers({
+          paste: (event, cm) => handlers.current.onPaste?.(event, cm),
+        })
+      ),
+    ];
+    if (placeholder) shared.push(placeholderExt(placeholder));
+    if (ariaLabel) shared.push(EditorView.contentAttributes.of({ 'aria-label': ariaLabel }));
+
+    class Editor extends (view.plugin.MarkdownEditor || class {}) {
       isKanbanEditor = true;
 
       showTasksPluginAutoSuggest(
@@ -131,7 +181,7 @@ export function MarkdownEditor({
       updateBottomPadding() {}
       onUpdate(update: ViewUpdate, changed: boolean) {
         super.onUpdate(update, changed);
-        onChange && onChange(update);
+        handlers.current.onChange?.(update);
       }
       buildLocalExtensions(): Extension[] {
         const extensions = super.buildLocalExtensions();
@@ -141,13 +191,15 @@ export function MarkdownEditor({
         extensions.push(
           Prec.highest(
             EditorView.domEventHandlers({
-              focus: (evt) => {
+              focus: () => {
                 view.activeEditor = this.owner;
                 if (Platform.isMobile) {
                   view.contentEl.addClass('is-mobile-editing');
                 }
 
-                evt.win.setTimeout(() => {
+                win.clearTimeout(focusTimer);
+                focusTimer = win.setTimeout(() => {
+                  if (view.activeEditor !== this.owner) return;
                   this.app.workspace.activeEditor = this.owner;
                   if (Platform.isMobile) {
                     this.app.mobileToolbar.update();
@@ -156,6 +208,7 @@ export function MarkdownEditor({
                 return true;
               },
               blur: () => {
+                win.clearTimeout(focusTimer);
                 if (Platform.isMobile) {
                   view.contentEl.removeClass('is-mobile-editing');
                   this.app.mobileToolbar.update();
@@ -166,77 +219,49 @@ export function MarkdownEditor({
           )
         );
 
-        if (placeholder) extensions.push(placeholderExt(placeholder));
-        if (onPaste) {
-          extensions.push(
-            Prec.high(
-              EditorView.domEventHandlers({
-                paste: onPaste,
-              })
-            )
-          );
-        }
-
-        const makeEnterHandler = (mod: boolean, shift: boolean) => (cm: EditorView) => {
-          const didRun = onEnter(cm, mod, shift);
-          if (didRun) return true;
-          if (this.app.vault.getConfig('smartIndentList')) {
-            this.editor.newlineAndIndentContinueMarkdownList();
-          } else {
-            insertBlankLine(cm as any);
-          }
-          return true;
-        };
-
-        extensions.push(
-          Prec.highest(
-            keymap.of([
-              {
-                key: 'Enter',
-                run: makeEnterHandler(false, false),
-                shift: makeEnterHandler(false, true),
-                preventDefault: true,
-              },
-              {
-                key: 'Mod-Enter',
-                run: makeEnterHandler(true, false),
-                shift: makeEnterHandler(true, true),
-                preventDefault: true,
-              },
-              {
-                key: 'Escape',
-                run: (cm) => {
-                  onEscape(cm);
-                  return false;
-                },
-                preventDefault: true,
-              },
-            ])
-          )
-        );
-
-        return extensions;
+        return [...extensions, ...shared];
       }
     }
 
-    const controller = getMarkdownController(view, () => editor.editor);
-    const app = getEditorAppProxy(view);
-    const editor = view.plugin.addChild(new (Editor as any)(app, elRef.current, controller));
-    const cm: EditorView = editor.cm;
+    if (view.plugin.MarkdownEditor) {
+      try {
+        editor = view.plugin.addChild(new (Editor as any)(app, host, controller));
+        controller.editMode = editor;
+        if (!editor.cm?.state) throw new Error('Missing CodeMirror view');
+        editor.set(value || '');
+      } catch (error) {
+        if (editor) view.plugin.removeChild(editor);
+        editor = null;
+        host.replaceChildren();
+        console.warn('Kanban Extended: using plain Markdown editing', error);
+      }
+    }
+    const cm: EditorView =
+      editor?.cm ||
+      new EditorView({
+        parent: host,
+        doc: value || '',
+        extensions: [
+          ...shared,
+          history(),
+          keymap.of([...defaultKeymap, ...historyKeymap]),
+          EditorView.lineWrapping,
+          EditorView.updateListener.of((update) => handlers.current.onChange?.(update)),
+        ],
+      });
 
     internalRef.current = cm;
     if (editorRef) editorRef.current = cm;
 
-    controller.editMode = editor;
-    editor.set(value || '');
-    if (focusOnMount) cm.focus();
+    if (focusOnMount ?? isEditing(editState)) cm.focus();
     if (isEditing(editState)) {
+      const pos = cm.posAtCoords(editState, false);
       cm.dispatch({
         userEvent: 'select.pointer',
-        selection: EditorSelection.single(cm.posAtCoords(editState, false)),
+        selection: EditorSelection.single(typeof pos === 'number' ? pos : cm.state.doc.length),
       });
 
-      cm.dom.win.setTimeout(() => {
+      insertTimer = win.setTimeout(() => {
         setInsertMode(cm);
       });
     }
@@ -250,20 +275,21 @@ export function MarkdownEditor({
     }
 
     return () => {
+      win.clearTimeout(focusTimer);
+      win.clearTimeout(insertTimer);
       if (Platform.isMobile) {
         cm.dom.win.removeEventListener('keyboardDidShow', onShow);
-
-        if (view.activeEditor === controller) {
-          view.activeEditor = null;
-        }
-
-        if (app.workspace.activeEditor === controller) {
-          app.workspace.activeEditor = null;
-          (app as any).mobileToolbar.update();
-          view.contentEl.removeClass('is-mobile-editing');
-        }
+        (app as any).mobileToolbar.update();
+        view.contentEl.removeClass('is-mobile-editing');
       }
-      view.plugin.removeChild(editor);
+      if (view.activeEditor === controller) {
+        view.activeEditor = null;
+      }
+      if (app.workspace.activeEditor === controller) {
+        app.workspace.activeEditor = null;
+      }
+      if (editor) view.plugin.removeChild(editor);
+      else cm.destroy();
       internalRef.current = null;
       if (editorRef) editorRef.current = null;
     };
@@ -277,6 +303,7 @@ export function MarkdownEditor({
       <div className={classcat(cls)} ref={elRef}></div>
       {Platform.isMobile && (
         <button
+          type="button"
           onClick={() => onSubmit(internalRef.current)}
           className={classcat([c('item-submit-button'), 'mod-cta'])}
         >

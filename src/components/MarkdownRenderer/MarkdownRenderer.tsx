@@ -82,22 +82,36 @@ export class BasicMarkdownRenderer extends Component {
     this.render();
   }
 
+  onunload() {
+    this.renderCapability.resolve();
+    this.observer?.disconnect();
+    this.observer = undefined;
+  }
+
   // eslint-disable-next-line react/require-render-return -- Obsidian Component async render method, not a React component render
   async render() {
-    this.containerEl.empty();
-
-    await ObsidianRenderer.render(
-      this.view.app,
-      this.markdown,
-      this.containerEl,
-      this.view.file.path,
-      this
-    );
-
-    this.renderCapability.resolve();
-    if (!(this.view as any)?._loaded || !(this as any)._loaded) return;
-
-    const { containerEl } = this;
+    const { containerEl, renderCapability } = this;
+    containerEl.empty();
+    try {
+      await ObsidianRenderer.render(
+        this.view.app,
+        this.markdown,
+        containerEl,
+        this.view.file.path,
+        this
+      );
+    } catch (error) {
+      if (this.renderCapability === renderCapability) containerEl.textContent = this.markdown;
+      console.warn('Kanban Extended: Markdown preview unavailable', error);
+    } finally {
+      renderCapability.resolve();
+    }
+    if (
+      this.renderCapability !== renderCapability ||
+      !(this.view as any)?._loaded ||
+      !(this as any)._loaded
+    )
+      return;
 
     this.resolveLinks();
     applyCheckboxIndexes(containerEl);
@@ -120,11 +134,10 @@ export class BasicMarkdownRenderer extends Component {
       this.lastHeight = entry.blockSize;
     });
 
-    containerEl.win.setTimeout(() => {
-      this.observer.observe(containerEl, { box: 'border-box' });
-    });
+    this.observer.observe(containerEl, { box: 'border-box' });
 
-    containerEl.addEventListener(
+    this.registerDomEvent(
+      containerEl,
       'click',
       (evt) => {
         const { targetNode } = evt;
@@ -140,7 +153,8 @@ export class BasicMarkdownRenderer extends Component {
       { capture: true }
     );
 
-    containerEl.addEventListener(
+    this.registerDomEvent(
+      containerEl,
       'contextmenu',
       (evt) => {
         const { targetNode } = evt;
@@ -156,6 +170,9 @@ export class BasicMarkdownRenderer extends Component {
   migrate(el: HTMLElement) {
     const { lastRefHeight, lastRefWidth, containerEl } = this;
     this.wrapperEl = el;
+    if (el.style.minHeight) {
+      el.setCssStyles({ minHeight: '' });
+    }
     if (lastRefHeight > 0) {
       el.setCssStyles({
         width: `${lastRefWidth}px`,
@@ -171,6 +188,7 @@ export class BasicMarkdownRenderer extends Component {
     if (containerEl.parentElement !== el) {
       el.append(containerEl);
     }
+    this.isVisible = true;
 
     this.mark.unmark();
   }
@@ -196,8 +214,8 @@ export class BasicMarkdownRenderer extends Component {
   set(markdown: string) {
     if ((this as any)._loaded) {
       this.markdown = markdown;
-      this.renderCapability = new PromiseCapability<void>();
       this.unload();
+      this.renderCapability = new PromiseCapability<void>();
       this.load();
     }
   }
@@ -255,15 +273,14 @@ export const MarkdownRenderer = memo(function MarkdownPreviewRenderer({
   useEffect(() => {
     if (!intersectionContext || !elRef.current) return;
 
-    intersectionContext.registerHandler(elRef.current, (entry) => {
+    const node = elRef.current;
+    intersectionContext.registerHandler(node, (entry) => {
       if (entry.isIntersecting) renderer.current?.show();
       else renderer.current?.hide();
     });
 
     return () => {
-      if (elRef.current) {
-        intersectionContext?.unregisterHandler(elRef.current);
-      }
+      intersectionContext.unregisterHandler(node);
     };
   }, []);
 
@@ -309,6 +326,10 @@ export const MarkdownRenderer = memo(function MarkdownPreviewRenderer({
     return () => {
       renderer.current?.renderCapability.resolve();
       entityManager?.emitter.off('visibility-change', onVisibilityChange);
+      if (!entityId && renderer.current) {
+        view.removeChild(renderer.current);
+        renderer.current = undefined;
+      }
     };
   }, [view, entityId, entityManager]);
 

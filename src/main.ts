@@ -20,7 +20,7 @@ import { viewCommands } from './components/viewModes';
 import { getParentWindow } from './dnd/util/getWindow';
 import { hasFrontmatterKey } from './helpers';
 import { BoardLinks } from './helpers/boardLinks';
-import { bi, t } from './lang/helpers';
+import { bi, setPluginLanguage, t } from './lang/helpers';
 import { frontmatterKey, getBasicFrontmatter } from './parsers/common';
 import { NewBoardModal } from './components/NewBoardModal';
 
@@ -31,21 +31,25 @@ interface WindowRegistry {
 }
 
 function getEditorClass(app: any) {
-  const md = app.embedRegistry.embedByExtension.md(
-    { app: app, containerEl: createDiv(), state: {} },
-    null,
-    ''
-  );
-
-  md.load();
-  md.editable = true;
-  md.showEditor();
-
-  const MarkdownEditor = Object.getPrototypeOf(Object.getPrototypeOf(md.editMode)).constructor;
-
-  md.unload();
-
-  return MarkdownEditor;
+  // The embedded editor is a private host API. Keep boards editable on
+  // versions where this constructor is unavailable.
+  let md;
+  try {
+    md = app.embedRegistry?.embedByExtension?.md?.(
+      { app, containerEl: createDiv(), state: {} }, null, ''
+    );
+    if (!md?.showEditor) return null;
+    md.load();
+    md.editable = true;
+    md.showEditor();
+    const Editor = Object.getPrototypeOf(Object.getPrototypeOf(md.editMode)).constructor;
+    return typeof Editor?.prototype?.buildLocalExtensions === 'function' ? Editor : null;
+  } catch (error) {
+    console.warn('Kanban Extended: using plain Markdown editing', error);
+    return null;
+  } finally {
+    md?.unload?.();
+  }
 }
 
 export default class KanbanPlugin extends Plugin {
@@ -66,6 +70,7 @@ export default class KanbanPlugin extends Plugin {
 
   async loadSettings() {
     this.settings = Object.assign({}, await this.loadData());
+    setPluginLanguage(this.settings['plugin-language']);
   }
 
   async saveSettings() {
@@ -94,6 +99,7 @@ export default class KanbanPlugin extends Plugin {
     this.stateManagers.clear();
     this.windowRegistry.clear();
     this.kanbanFileModes = {};
+    setPluginLanguage('auto');
 
     (this.app.workspace as any).unregisterHoverLinkSource(frontmatterKey);
   }

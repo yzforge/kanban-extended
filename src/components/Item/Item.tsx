@@ -1,14 +1,5 @@
 import classcat from 'classcat';
-import {
-  JSX,
-  memo,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'preact/compat';
+import { JSX, memo, useCallback, useContext, useEffect, useMemo, useRef } from 'preact/compat';
 import { Droppable, useNestedEntityPath } from 'src/dnd/components/Droppable';
 import { DndManagerContext } from 'src/dnd/components/context';
 import { useDragHandle } from 'src/dnd/managers/DragManager';
@@ -22,13 +13,14 @@ import { frontmatterKey } from 'src/parsers/common';
 
 import { KanbanContext, SearchContext } from '../context';
 import { c } from '../helpers';
-import { EditState, EditingState, Item, isEditing } from '../types';
+import { EditingState, Item, isEditing } from '../types';
 import { ItemCheckbox } from './ItemCheckbox';
 import { ItemContent } from './ItemContent';
 import { useItemMenu } from './ItemMenu';
 import { ItemMenuButton } from './ItemMenuButton';
 import { ItemMetadata } from './MetadataTable';
 import { getItemClassModifiers } from './helpers';
+import { useInlineCardEditor } from './useInlineCardEditor';
 
 export interface DraggableItemProps {
   item: Item;
@@ -53,7 +45,8 @@ const ItemInner = memo(function ItemInner({
   isStatic,
 }: ItemInnerProps) {
   const { stateManager, boardModifiers, openTaskModal } = useContext(KanbanContext);
-  const [editState, setEditState] = useState<EditState>(EditingState.cancel);
+  const inline = useInlineCardEditor(item);
+  const { editState, setEditState } = inline;
 
   const dndManager = useContext(DndManagerContext);
 
@@ -141,24 +134,6 @@ const ItemInner = memo(function ItemInner({
     [showItemMenu, editState]
   );
 
-  const onDoubleClick: JSX.MouseEventHandler<HTMLDivElement> = useCallback(
-    (e) => {
-      if (isStatic || isEditing(editState)) return;
-      const target = e.target as HTMLElement | null;
-      if (
-        target?.closest('a, input, button, details, .clickable-icon')
-      ) {
-        return;
-      }
-      if (e.shiftKey || !openTaskModal) {
-        setEditState({ x: e.clientX, y: e.clientY });
-      } else {
-        onOpenQuickEdit();
-      }
-    },
-    [isStatic, editState, openTaskModal, setEditState, onOpenQuickEdit]
-  );
-
   const ignoreAttr = useMemo(() => {
     if (isEditing(editState)) {
       return {
@@ -172,7 +147,7 @@ const ItemInner = memo(function ItemInner({
   return (
     <div
       // eslint-disable-next-line react/no-unknown-property -- Preact uses native onDblClick event prop
-      onDblClick={onDoubleClick}
+      onDblClick={inline.onDoubleClick(onOpenQuickEdit, isStatic)}
       onContextMenu={onContextMenu}
       className={c('item-content-wrapper')}
       {...ignoreAttr}
@@ -197,14 +172,14 @@ const ItemInner = memo(function ItemInner({
         <ItemContent
           item={item}
           searchQuery={isMatch ? searchQuery : undefined}
-          setEditState={setEditState}
-          editState={editState}
+          inline={inline}
           isStatic={isStatic}
           onOpenQuickEdit={onOpenQuickEdit}
         />
         <ItemMenuButton
           editState={editState}
           setEditState={setEditState}
+          onSave={inline.save}
           showMenu={showItemMenu}
           onQuickEdit={onOpenQuickEdit}
           onCreateOrOpenNote={onCreateOrOpenNote}

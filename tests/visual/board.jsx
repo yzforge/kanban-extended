@@ -1,10 +1,38 @@
+import { EditorView } from '@codemirror/view';
 import EventEmitter from 'eventemitter3';
 import { TFile, TFolder } from 'obsidian';
 import { render } from 'preact';
 
 import { createApp } from '../../src/DragDropApp';
 import { KanbanView } from '../../src/KanbanView';
+import { SettingsManager } from '../../src/Settings';
 import { StateManager } from '../../src/StateManager';
+import { BasicMarkdownRenderer } from '../../src/components/MarkdownRenderer/MarkdownRenderer.tsx';
+
+// Exercise the real component's CodeMirror extensions and event lifetimes.
+// Only the private Obsidian parent class is simulated.
+class EditorHost {
+  constructor(app, parent, owner) {
+    this.app = app;
+    this.owner = owner;
+    this.editor = {};
+    this.cm = new EditorView({
+      parent,
+      extensions: [
+        ...this.buildLocalExtensions(),
+        EditorView.updateListener.of((update) => this.onUpdate(update, update.docChanged)),
+      ],
+    });
+    window.editorMounts++;
+  }
+  buildLocalExtensions() {
+    return [];
+  }
+  onUpdate() {}
+  set(text) {
+    this.cm.dispatch({ changes: { from: 0, to: this.cm.state.doc.length, insert: text } });
+  }
+}
 
 // Only the host lifecycle and disk boundary are replaced. Use the plugin's
 // actual portal, view settings, switching, drag manager and Markdown round-trip.
@@ -62,7 +90,12 @@ window.mountBoard = async (markdown) => {
     },
   });
   window.vaultFiles = () => Object.fromEntries(fileContents.entries());
+  window.editorMounts = 0;
   const plugin = {
+    settings: {},
+    MarkdownEditor: EditorHost,
+    addChild: (editor) => editor,
+    removeChild: (editor) => editor.cm.destroy(),
     app,
     useKanbanViews: () => [view],
     getKanbanView: () => view,
@@ -108,12 +141,34 @@ window.mountBoard = async (markdown) => {
     view,
     markdown,
     () => {},
-    () => ({})
+    () => plugin.settings
   );
   plugin.stateManagers.set(view.file, manager);
   await initialized;
   if (manager.hasError()) throw new Error(JSON.stringify(manager.state.data.errors));
   window.boardMarkdown = () => view.data;
+  window.boardManager = manager;
+  window.BasicMarkdownRenderer = BasicMarkdownRenderer;
+  window.openPreferences = () => {
+    const host = document.body.appendChild(document.createElement('section'));
+    const preferences = new SettingsManager(
+      plugin,
+      {
+        onSettingsChange(settings) {
+          plugin.settings = settings;
+          manager.forceRefresh();
+        },
+      },
+      plugin.settings
+    );
+    preferences.win = window;
+    const refresh = () => {
+      host.replaceChildren();
+      preferences.renderLanguageSetting(host, refresh);
+    };
+    refresh();
+    return preferences;
+  };
   window.removeAttachment = (path) => {
     fileContents.delete(path);
     files.delete(path);

@@ -51,6 +51,14 @@ Built as an actively maintained derivative of [`obsidian-kanban`](https://github
 
 ---
 
+## Markdown cards in 1.5.0
+
+- Board and swimlane cards show Markdown descriptions, images and checklists. Click a description badge in the table or timeline to edit the full task. Choose the default expanded or collapsed state in settings.
+- Double-click a card to edit it inline. Shift-double-click opens the task dialog. On desktop, the default inline shortcuts are Enter to save and Shift+Enter or Cmd/Ctrl+Enter for a new line. Enter continues a nonempty list. If you set Enter to insert a line, use Shift+Enter to save. In the dialog description, Cmd/Ctrl+Enter submits the form.
+- When two panes edit the same part of a task, the inline draft stays open. Copy it before reopening the task. On a card linked to a detail note, put additional links in the description or unlink the note before adding links to the title.
+- **Upgrading an existing board** — Only the first line sets the parent task's priority, tags and dates. This also applies to older cards with `<br>` line breaks. If a task becomes unscheduled, move its date to the first line. Subtask dates can stay in the description.
+- The plugin language can follow Obsidian or use Chinese or English. Both `**完成**` and `**Complete**` remain valid completion markers. If the embedded editor is unavailable, the task editor falls back to plain Markdown.
+
 ## Linked files and project canvases in 1.4.0
 
 - Tasks and notes can have a detail note and a blank canvas. Click the title to open the detail note first, or use the individual icons. Manage links from the task menu or note link button. Unlinking keeps the file.

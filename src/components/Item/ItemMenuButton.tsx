@@ -10,6 +10,7 @@ import { EditState, EditingState, isEditing } from '../types';
 interface ItemMenuButtonProps {
   editState: EditState;
   setEditState: Dispatch<StateUpdater<EditState>>;
+  onSave: () => void;
   showMenu: (e: MouseEvent, internalLinkPath?: string) => void;
   onQuickEdit?: () => void;
   onCreateOrOpenNote?: () => void;
@@ -21,6 +22,7 @@ interface ItemMenuButtonProps {
 export const ItemMenuButton = Preact.memo(function ItemMenuButton({
   editState,
   setEditState,
+  onSave,
   showMenu,
   onQuickEdit,
   onCreateOrOpenNote,
@@ -49,16 +51,34 @@ export const ItemMenuButton = Preact.memo(function ItemMenuButton({
       ])}
     >
       {isEditing(editState) ? (
-        <button
-          type="button"
-          data-ignore-drag={true}
-          onPointerDown={(e) => e.preventDefault()}
-          onClick={() => setEditState(EditingState.cancel)}
-          className={`${c('item-postfix-button')} is-enabled clickable-icon`}
-          aria-label={t('Cancel')}
-        >
-          <Icon name="lucide-x" />
-        </button>
+        <>
+          <button
+            type="button"
+            data-ignore-drag={true}
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={(e) => {
+              e.stopPropagation();
+              onSave();
+            }}
+            className={`${c('item-postfix-button')} ${c('ignore-click-outside')} is-enabled clickable-icon`}
+            aria-label={bi('保存卡片', 'Save card')}
+          >
+            <Icon name="lucide-check" />
+          </button>
+          <button
+            type="button"
+            data-ignore-drag={true}
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={(e) => {
+              e.stopPropagation();
+              setEditState(EditingState.cancel);
+            }}
+            className={`${c('item-postfix-button')} ${c('ignore-click-outside')} is-enabled clickable-icon`}
+            aria-label={t('Cancel')}
+          >
+            <Icon name="lucide-x" />
+          </button>
+        </>
       ) : (
         <>
           {onCreateOrOpenNote && (

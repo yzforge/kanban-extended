@@ -38,7 +38,7 @@ import {
   parsePresetTagsInput,
   sanitizePriorityConfig,
 } from './helpers/taskMetadata';
-import { bi, getLocaleCode, t } from './lang/helpers';
+import { PluginLanguageSetting, bi, getLocaleCode, setPluginLanguage, t } from './lang/helpers';
 import KanbanPlugin from './main';
 import { frontmatterKey } from './parsers/common';
 import {
@@ -60,12 +60,15 @@ export type KanbanFormat = 'basic' | 'board' | 'table' | 'list';
 export type KanbanExtendedViewMode = 'board' | 'swimlane' | 'table' | 'timeline' | 'notes';
 export type TimelineScale = 'day' | 'week';
 export type TaskNoteOpenMode = 'split' | 'tab';
+export type CardBodyDisplayMode = 'expanded' | 'collapsed';
 
 export interface KanbanSettings {
   [frontmatterKey]?: KanbanFormat;
+  'plugin-language'?: PluginLanguageSetting;
   'view-mode'?: KanbanExtendedViewMode;
   'hide-empty-swimlanes'?: boolean;
   'timeline-scale'?: TimelineScale;
+  'card-body-display'?: CardBodyDisplayMode;
   'priority-levels'?: PriorityConfigItem[];
   'preset-tags'?: string[];
   'board-docs-subfolder'?: string;
@@ -115,6 +118,7 @@ export interface KanbanViewSettings {
   'view-mode'?: KanbanExtendedViewMode;
   'hide-empty-swimlanes'?: boolean;
   'timeline-scale'?: TimelineScale;
+  'card-body-display'?: CardBodyDisplayMode;
   [frontmatterKey]?: KanbanFormat;
   'list-collapse'?: boolean[];
 }
@@ -124,6 +128,7 @@ export const settingKeyLookup: Set<keyof KanbanSettings> = new Set([
   'view-mode',
   'hide-empty-swimlanes',
   'timeline-scale',
+  'card-body-display',
   'priority-levels',
   'preset-tags',
   'board-docs-subfolder',
@@ -201,12 +206,45 @@ export class SettingsManager {
   }
 
   applySettingsUpdate(spec: Spec<KanbanSettings>) {
+    // Merge synchronously. Only the disk write may be debounced.
+    this.settings = update(this.settings, spec);
     this.win.clearTimeout(this.applyDebounceTimer);
+    this.applyDebounceTimer = this.win.setTimeout(() => this.flushSettings(), 1000);
+  }
 
-    this.applyDebounceTimer = this.win.setTimeout(() => {
-      this.settings = update(this.settings, spec);
-      this.config.onSettingsChange(this.settings);
-    }, 1000);
+  private flushSettings() {
+    this.win?.clearTimeout(this.applyDebounceTimer);
+    this.applyDebounceTimer = 0;
+    this.config.onSettingsChange(this.settings);
+  }
+
+  renderLanguageSetting(contentEl: HTMLElement, refresh: () => void) {
+    const changeLanguage = (lang?: PluginLanguageSetting) => {
+      this.settings = update(this.settings, lang
+        ? { 'plugin-language': { $set: lang } }
+        : { $unset: ['plugin-language'] });
+      setPluginLanguage(lang);
+      this.flushSettings();
+      refresh();
+    };
+    new Setting(contentEl)
+      .setName(bi('插件界面语言', 'Plugin interface language'))
+      .setDesc(bi(
+        '默认跟随 Obsidian，也可手动切换简体中文或 English。更改立即生效。',
+        'Follow Obsidian or switch immediately to Simplified Chinese or English.'
+      ))
+      .addDropdown(dropdown => {
+        dropdown.addOption('auto', bi('跟随 Obsidian（自动）', 'Auto (Follow Obsidian)'));
+        dropdown.addOption('zh', '简体中文');
+        dropdown.addOption('en', 'English');
+        dropdown.setValue(this.settings['plugin-language'] || 'auto');
+        dropdown.onChange(value => changeLanguage(value as PluginLanguageSetting));
+      })
+      .addExtraButton(button => {
+        button.setIcon('lucide-rotate-ccw')
+          .setTooltip(t('Reset to default'))
+          .onClick(() => changeLanguage());
+      });
   }
 
   getSetting(key: keyof KanbanSettings, local: boolean) {
@@ -239,6 +277,14 @@ export class SettingsManager {
     const defaultPresetTags = getDefaultPresetTags(getLocaleCode());
 
     contentEl.createEl('h4', { text: bi('Kanban Extended 视图偏好', 'Kanban Extended Preferences') });
+
+    if (!local) {
+      this.renderLanguageSetting(contentEl, () => {
+        this.cleanUp();
+        contentEl.empty();
+        this.constructUI(contentEl, t('Kanban Plugin'), false);
+      });
+    }
 
     new Setting(contentEl)
       .setName(bi('默认视图模式', 'Default view mode'))
@@ -513,6 +559,42 @@ export class SettingsManager {
       });
 
     contentEl.createEl('h4', { text: bi('基础看板设置', 'Basic Board Settings') });
+
+    new Setting(contentEl)
+      .setName(bi('卡片多行正文显示方式', 'Card Markdown body display'))
+      .setDesc(
+        bi(
+          '控制带子清单、内嵌图片或多行说明的卡片在看板与泳道中的默认状态（纯单行卡片不受影响）。',
+          'Default display state for cards with checklists, embedded images, or multi-line Markdown notes (single-line cards are unaffected).'
+        )
+      )
+      .then((setting) => {
+        let dropdownComponent: DropdownComponent;
+
+        setting
+          .addDropdown((dropdown) => {
+            dropdownComponent = dropdown;
+            dropdown.addOption('expanded', bi('默认展开（直接显示子清单与嵌图）', 'Expanded by default'));
+            dropdown.addOption('collapsed', bi('默认折叠（点击展开）', 'Collapsed by default'));
+
+            const [value, globalValue] = this.getSetting('card-body-display', local);
+            dropdown.setValue((value || globalValue || 'expanded') as string);
+            dropdown.onChange((newValue) => {
+              this.applySettingsUpdate({
+                'card-body-display': { $set: newValue as CardBodyDisplayMode },
+              });
+            });
+          })
+          .addExtraButton((b) => {
+            b.setIcon('lucide-rotate-ccw')
+              .setTooltip(t('Reset to default'))
+              .onClick(() => {
+                const [, globalValue] = this.getSetting('card-body-display', local);
+                dropdownComponent.setValue((globalValue || 'expanded') as string);
+                this.applySettingsUpdate({ $unset: ['card-body-display'] });
+              });
+          });
+      });
 
     new Setting(contentEl)
       .setName(t('Display card checkbox'))
@@ -1850,6 +1932,7 @@ export class SettingsManager {
   }
 
   cleanUp() {
+    if (this.applyDebounceTimer) this.flushSettings();
     this.win = null;
     this.cleanupFns.forEach((fn) => fn());
     this.cleanupFns = [];
@@ -1891,6 +1974,10 @@ export class KanbanSettingsTab extends PluginSettingTab {
     super(plugin.app, plugin);
     this.plugin = plugin;
     this.settingsManager = new SettingsManager(plugin, config, plugin.settings);
+  }
+
+  hide() {
+    this.settingsManager.cleanUp();
   }
 
   display() {

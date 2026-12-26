@@ -22,12 +22,15 @@ const test = base.extend({
 });
 
 const sample = readFileSync('tests/visual/sample.md', 'utf8');
-let assets;
+let assets, editorAssets;
 test.beforeAll(async () => {
   assets = await bundle();
 });
 
-async function openBoard(page, { markdown = sample, theme = 'light', lang = 'zh' } = {}) {
+async function openBoard(
+  page,
+  { markdown = sample, theme = 'light', lang = 'zh', codeMirror = false } = {}
+) {
   await page.goto('about:blank');
   await page.setContent(
     '<!doctype html><html lang="' +
@@ -38,7 +41,8 @@ async function openBoard(page, { markdown = sample, theme = 'light', lang = 'zh'
       '<div id="app"></div><div id="notice" role="status"></div></body></html>'
   );
   await page.addStyleTag({ content: assets.css });
-  await page.addScriptTag({ content: assets.js });
+  if (codeMirror) editorAssets ??= await bundle(true);
+  await page.addScriptTag({ content: (codeMirror ? editorAssets : assets).js });
   await page.evaluate((md) => window.mountBoard(md), markdown);
   await expect(page.getByRole('tab')).toHaveCount(5);
   await page.evaluate(() => document.fonts.ready.then(() => true));
@@ -109,9 +113,10 @@ test('note input, IME, conversion, editing and Markdown reopen', async ({ page }
   await expect(note).toHaveCount(0);
   await tab(page, '看板').click();
   const task = card(page, '制作示例');
-  await task.locator('summary').click();
-  await expect(task.locator('.kp-description-text')).toHaveText('- 第一步\n- 第二步');
-  await task.getByText('编辑正文').click();
+  await expect(task.locator('.kp-card-body-markdown')).toContainText('- 第一步');
+  await expect(task.locator('.kp-card-body-markdown')).toContainText('- 第二步');
+  await task.hover();
+  await task.getByLabel('编辑任务属性').click();
   const body = page.getByLabel('任务正文', { exact: true });
   await expect(body).toHaveValue('- 第一步\n- 第二步');
   await body.fill('- 第一步\n- 第二步\n- 完成验证');
@@ -122,8 +127,7 @@ test('note input, IME, conversion, editing and Markdown reopen', async ({ page }
   await page.getByText('保存更改', { exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await openBoard(page, { markdown: await source(page) });
-  await task.locator('summary').click();
-  await expect(task.locator('.kp-description-text')).toHaveText('- 第一步\n- 第二步\n- 完成验证');
+  await expect(task.locator('.kp-card-body-markdown')).toContainText('- 完成验证');
 });
 
 test('insert list only after valid input, cancel and reopen', async ({ page }) => {
@@ -272,7 +276,11 @@ test('undo list insertion, then undo the previous task edit', async ({ page }) =
 
 test('quick due selection follows edits, clear, swap and reopen', async ({ page }, info) => {
   await openBoard(page);
-  const edit = () => card(page, '整理需求').locator('.kanban-plugin__item-markdown').dblclick();
+  const edit = async () => {
+    const target = card(page, '整理需求');
+    await target.hover();
+    await target.getByLabel('编辑任务属性').click();
+  };
   await edit();
   const presets = page.locator('.kp-date-presets');
   const selected = presets.locator('button[aria-pressed=true]');
@@ -519,7 +527,8 @@ test('blank canvas from edit dialog, link picker, unlink and same title collisio
 }) => {
   await openBoard(page, { markdown: sample.replace('编写操作指南', '整理需求') });
   const cards = card(page, '整理需求');
-  await cards.first().locator('.kanban-plugin__item-markdown').dblclick();
+  await cards.first().hover();
+  await cards.first().getByLabel('编辑任务属性').click();
   await page.evaluate(() => {
     window.failNextSave = true;
   });
@@ -601,4 +610,446 @@ test('inspect, cancel, select, relink, and auto-unlink across cards and notes', 
   await page.locator('.kp-toolbar-actions .kp-more').click();
   await page.getByRole('button', { name: '撤销', exact: true }).last().click();
   expect(await source(page)).toContain('[[new.canvas|导图]]');
+});
+
+test('embedded Markdown card body renders checklists and images across views (Issue #1)', async ({
+  page,
+}, info) => {
+  const richMd = [
+    '---',
+    'kanban-plugin: board',
+    '---',
+    '',
+    '## 待办',
+    '',
+    '- [ ] Prepare launch #P0 @{2026-12-22..2026-12-25} #docs',
+    '    - [ ] Prepare the materials',
+    '    - [ ] Review the documentation',
+    '    - [x] Complete the first draft',
+    '    ![[project-image.png]]',
+    '    Some additional notes about this task.',
+    '- [ ] Plain single-line task #P2',
+    '',
+    '## 进行中',
+    '',
+    '## 已完成',
+    '',
+  ].join('\n');
+
+  await openBoard(page, { markdown: richMd, lang: 'en' });
+
+  // Board: single-line task has no card body; multi-line task renders checklists + image directly
+  await expect(card(page, 'Plain single-line task').locator('.kp-card-body')).toHaveCount(0);
+  const richCard = card(page, 'Prepare launch');
+  await expect(richCard.locator('.kp-item-title-row')).toHaveText('Prepare launch');
+  await expect(richCard.locator('.kp-card-body.is-open')).toBeVisible();
+  await expect(richCard.locator('.kp-card-body .task-list-item-checkbox')).toHaveCount(3);
+  await expect(richCard.locator('.kp-card-body img[alt="project-image.png"]')).toBeVisible();
+  await expect(richCard.locator('.kp-subtask-progress')).toContainText('1/3');
+  await capture(page, info, 'rich-card-board');
+
+  // Toggle first subtask directly on the board card (pointerup mirrors Obsidian renderer)
+  await richCard
+    .locator('.kp-card-body .task-list-item-checkbox')
+    .first()
+    .dispatchEvent('pointerup', {
+      button: 0,
+      bubbles: true,
+    });
+  await expect(richCard.locator('.kp-subtask-progress')).toContainText('2/3');
+  expect(await source(page)).toContain('- [x] Prepare the materials');
+  expect(await source(page)).toContain('Prepare launch #P0 @{2026-12-22..2026-12-25} #docs');
+
+  // Collapse and re-expand on card
+  await richCard.getByLabel('Collapse card description').click();
+  await expect(richCard.locator('.kp-card-body.is-collapsed')).toBeVisible();
+  await expect(richCard.locator('.kp-card-body-toggle')).toContainText('2/3');
+  await richCard.getByLabel('Expand card description').click();
+  await expect(richCard.locator('.kp-card-body.is-open')).toBeVisible();
+
+  // Swimlane: renders rich card body and interactive checkboxes
+  await tab(page, 'Swimlane').click();
+  const slCard = page.locator('.kp-swimlane-card').filter({ hasText: 'Prepare launch' });
+  await expect(slCard.locator('.kp-card-body .task-list-item-checkbox')).toHaveCount(3);
+  await expect(slCard.locator('.kp-subtask-progress')).toContainText('2/3');
+  await slCard.locator('.kp-card-body .task-list-item-checkbox').nth(1).dispatchEvent('pointerup', {
+    button: 0,
+    bubbles: true,
+  });
+  await expect(slCard.locator('.kp-subtask-progress')).toContainText('3/3');
+  await expect(slCard.locator('.kp-subtask-progress')).toHaveClass(/is-done/);
+  await capture(page, info, 'rich-card-swimlane');
+
+  // Table: displays subtask badge and opens modal with live task description expanded
+  await tab(page, 'Table').click();
+  const tableBadge = page
+    .locator('.kp-table-row')
+    .filter({ hasText: 'Prepare launch' })
+    .locator('.kp-body-indicator-badge');
+  await expect(tableBadge).toContainText('3/3');
+  await tableBadge.click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.locator('.kp-modal-body-editor')).toBeVisible();
+  await expect(dialog.locator('.kp-modal-body-editor')).toHaveValue(/project-image\.png/);
+  await capture(page, info, 'rich-card-modal-preview');
+  await dialog.getByLabel('Close').click();
+
+  // Timeline: displays subtask badge on sidebar row and opens task modal with description expanded
+  await tab(page, 'Timeline').click();
+  const tlBadge = page
+    .locator('.kp-tl-row-sidebar')
+    .filter({ hasText: 'Prepare launch' })
+    .locator('.kp-body-indicator-badge');
+  await expect(tlBadge).toContainText('3/3');
+  await tlBadge.click();
+  await expect(page.getByRole('dialog').locator('.kp-modal-body-editor')).toBeVisible();
+  await page.getByRole('dialog').getByLabel('Close').click();
+
+  // Double-click Board card -> clean inline MarkdownEditor (hides #P0/@{...}/#docs) & click-outside auto-saves
+  await tab(page, 'Board').click();
+  const boardCard = card(page, 'Prepare launch');
+  await boardCard.locator('.kp-item-title-row').dblclick();
+  const boardEditor = boardCard.locator('textarea.kanban-plugin__item-input');
+  await expect(boardEditor).toBeVisible();
+  await expect(boardEditor).toHaveValue(
+    [
+      'Prepare launch',
+      '- [x] Prepare the materials',
+      '- [x] Review the documentation',
+      '- [x] Complete the first draft',
+      '![[project-image.png]]',
+      'Some additional notes about this task.',
+    ].join('\n')
+  );
+  await boardEditor.fill(
+    [
+      'Prepare launch',
+      '- [x] Prepare the materials',
+      '- [x] Review the documentation',
+      '- [x] Complete the first draft',
+      '- [ ] Publish release notes',
+      '![[project-image.png]]',
+      'Some additional notes about this task.',
+    ].join('\n')
+  );
+  // Click outside saves cleanly while preserving #P0, date range, and #docs
+  await page.locator('.kp-toolbar').click();
+  await expect(boardCard.locator('.kp-subtask-progress')).toContainText('3/4');
+  expect(await source(page)).toContain('Prepare launch #P0 @{2026-12-22..2026-12-25} #docs');
+  expect(await source(page)).toContain('- [ ] Publish release notes');
+
+  // Double-click Swimlane card -> inline MarkdownEditor + cancel with X leaves content unchanged
+  await tab(page, 'Swimlane').click();
+  const slInlineCard = page.locator('.kp-swimlane-card').filter({ hasText: 'Prepare launch' });
+  await slInlineCard.locator('.kp-item-title-row').dblclick();
+  const slEditor = slInlineCard.locator('textarea.kanban-plugin__item-input');
+  await expect(slEditor).toBeVisible();
+  await slEditor.fill('Should be cancelled');
+  await slInlineCard.getByLabel('Cancel').click();
+  await expect(slInlineCard.locator('.kp-item-title-row')).toHaveText('Prepare launch');
+
+  // Collapsed setting respects card-body-display: "collapsed"
+  const collapsedMd =
+    richMd +
+    '\n%% kanban:settings\n```json\n{"kanban-plugin":"board","card-body-display":"collapsed"}\n```\n%%\n';
+  await openBoard(page, { markdown: collapsedMd, lang: 'en' });
+  await expect(card(page, 'Prepare launch').locator('.kp-card-body.is-collapsed')).toBeVisible();
+  await card(page, 'Prepare launch').getByLabel('Expand card description').click();
+  await expect(card(page, 'Prepare launch').locator('.kp-card-body.is-open')).toBeVisible();
+});
+
+const reviewBoard = (contents) =>
+  ['---', 'kanban-plugin: board', '---', '', '## Review', '', ...contents, ''].join('\n');
+
+test('source round trip preserves parent and child IDs, indentation, legacy breaks and missing embeds', async ({
+  page,
+}) => {
+  const lines = [
+    '- [ ] Parent #P0 ^parent',
+    '    - [ ] Child ^child',
+    '- [ ] Nested',
+    '  - [ ] First',
+    '    - [ ] Second',
+    '- [ ] Paragraph',
+    '    Last line ^part',
+    '- [ ] Legacy<br>Body #P2 #tag @{2026-12-24}',
+    '- [ ] Link',
+    '    ![](missing.md)',
+    '    [Malformed](bad%link.md)',
+    '- [ ] Code',
+    '    `<br>`',
+  ];
+  await openBoard(page, { markdown: reviewBoard(lines) });
+  const checkLegacy = async () => {
+    expect(
+      await page.evaluate(() => {
+        const d = window.boardManager.state.children[0].children[3].data;
+        return [d.title, d.metadata.priority, d.metadata.tags, d.metadata.dueDateStr, d.titleRaw];
+      })
+    ).toEqual(['Legacy', null, [], null, 'Legacy\nBody #P2 #tag @{2026-12-24}']);
+  };
+  await checkLegacy();
+  await page.evaluate(() => window.boardManager.forceRefresh());
+  await checkLegacy();
+  await card(page, 'Parent').locator('.kp-card-body input').press('Space');
+  const saved = await source(page);
+  expect(saved).toContain(lines.join('\n').replace('[ ] Child', '[x] Child'));
+  await openBoard(page, { markdown: saved });
+  await checkLegacy();
+  await expect(card(page, 'Parent').locator('.kp-subtask-progress')).toHaveText('1/1');
+  await card(page, 'Nested').locator('.kp-card-body input').nth(1).press('Enter');
+  expect(await source(page)).toContain('  - [ ] First\n    - [x] Second');
+});
+
+test('a renderer mismatch cannot redirect a checkbox into sample code', async ({ page }) => {
+  const markdown = reviewBoard([
+    '- [ ] Code',
+    '    Text',
+    '',
+    '        - [ ] Example',
+    '',
+    '    - [ ] Real',
+  ]);
+  await openBoard(page, { markdown, lang: 'en' });
+  const body = card(page, 'Code').locator('.kp-card-body');
+  await expect(body.locator('.kp-subtask-progress')).toHaveText('0/1');
+  // The simple renderer includes the indented sample. A mismatched count must fail closed.
+  await body.locator('input').first().press('Space');
+  expect(await source(page)).toBe(markdown);
+  await expect(page.locator('#notice')).toContainText('Cannot identify');
+  await body.evaluate((el) => {
+    el.querySelector('input').remove();
+    el.querySelector('input').dataset.checkboxIndex = '0';
+  });
+  await body.locator('input').press('Space');
+  expect(await source(page)).toContain('        - [ ] Example\n\n    - [x] Real');
+});
+
+test('language dropdown, reset and pending preference preserve both completion markers and section names', async ({
+  page,
+}) => {
+  const markdown = reviewBoard([
+    '**完成**',
+    '- [ ] One',
+    '    body',
+    '',
+    '## Custom',
+    '',
+    '**Complete**',
+    '- [ ] Two',
+    '',
+    '***',
+    '',
+    '## 便签',
+    '',
+    '- note',
+    '',
+    '***',
+    '',
+    '## 归档',
+    '',
+    '- [x] Past',
+  ]);
+  await openBoard(page, { markdown });
+  await page.evaluate(() => {
+    const prefs = window.openPreferences();
+    prefs.applySettingsUpdate({ 'card-body-display': { $set: 'collapsed' } });
+  });
+  await page.getByLabel('插件界面语言').selectOption('en');
+  await expect(tab(page, 'Board')).toBeVisible();
+  await expect(card(page, 'One').locator('.kp-card-body.is-collapsed')).toBeVisible();
+  const saved = await page.evaluate(() => {
+    const m = window.boardManager;
+    const parsed = m.getParsedBoard(m.parser.boardToMd(m.state));
+    return [
+      parsed.children.map((lane) => lane.data.shouldMarkItemsComplete),
+      m.parser.boardToMd(parsed),
+      m.getGlobalSettings(),
+    ];
+  });
+  expect(saved[0]).toEqual([true, true]);
+  for (const marker of ['**完成**', '**Complete**', '## 便签', '## 归档'])
+    expect(saved[1]).toContain(marker);
+  expect(saved[2]).toEqual({ 'plugin-language': 'en', 'card-body-display': 'collapsed' });
+  await page.getByRole('button', { name: 'Reset to default' }).click();
+  await expect(tab(page, '看板')).toBeVisible();
+  expect(await page.evaluate(() => window.boardManager.getGlobalSettings())).toEqual({
+    'card-body-display': 'collapsed',
+  });
+  await openBoard(page, { markdown: saved[1], lang: 'en' });
+  expect(
+    await page.evaluate(() =>
+      window.boardManager.state.children.map((lane) => lane.data.shouldMarkItemsComplete)
+    )
+  ).toEqual([true, true]);
+});
+
+test('CodeMirror shortcuts and submit buttons persist the latest draft, including fallback mode', async ({
+  page,
+}, info) => {
+  const markdown = reviewBoard(['- [ ] Before', '    Original']);
+  for (const action of ['shortcut', 'button', 'fallback']) {
+    await openBoard(page, { markdown, lang: 'en', codeMirror: true });
+    if (action === 'fallback')
+      await page.evaluate(() => {
+        window.boardManager.getAView().plugin.MarkdownEditor = null;
+      });
+    await page.locator('.kp-item-title-row').dblclick({ modifiers: ['Shift'] });
+    await page.locator('#kp-task-title-input').fill('After');
+    const editor = page.locator('.kp-modal-body-editor .cm-content');
+    await editor.click();
+    await editor.press('End');
+    await page.keyboard.type(' edited');
+    if (action === 'shortcut') await capture(page, info, 'codemirror-modal');
+    if (action === 'button') await page.getByRole('button', { name: 'Save changes' }).click();
+    else await editor.press('ControlOrMeta+Enter');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(await source(page)).toContain('- [ ] After\n    Original edited');
+    expect(await page.evaluate(() => window.editorMounts)).toBe(action === 'fallback' ? 0 : 1);
+    await expect.poll(() => page.evaluate(() => !!window.app.workspace.activeEditor)).toBe(false);
+  }
+});
+
+test('concurrent pane changes merge or retain a conflicting inline draft in board and swimlane', async ({
+  page,
+}) => {
+  for (const mode of ['Board', 'Swimlane']) {
+    await openBoard(page, {
+      markdown: reviewBoard(['- [ ] First #P1', '    - [ ] Child']),
+      lang: 'en',
+    });
+    await tab(page, mode).click();
+    await page.locator('.kp-item-title-row').dblclick();
+    const field = page.locator('textarea.kanban-plugin__item-input');
+    await field.fill('Renamed\n- [ ] Child');
+    await page.evaluate(() =>
+      window.boardManager.updateItemMetadata([0, 0], { body: '- [x] Child' })
+    );
+    await page.getByLabel('Save card').click();
+    await expect(field).toHaveCount(0);
+    expect(await source(page)).toContain('Renamed #P1\n    - [x] Child');
+    await page.locator('.kp-item-title-row').dblclick();
+    await field.fill('Renamed\nMy draft');
+    await page.evaluate(() =>
+      window.boardManager.updateItemMetadata([0, 0], { body: 'Other pane' })
+    );
+    await page.getByLabel('Save card').click();
+    await expect(field).toHaveValue('Renamed\nMy draft');
+    await expect(page.locator('#notice')).toContainText('Task changed elsewhere');
+    expect(await source(page)).toContain('Other pane');
+  }
+});
+
+test('hidden detail links survive inline editing and undated cards expose a timeline badge', async ({
+  page,
+}) => {
+  const markdown = reviewBoard(['- [ ] [[docs/Spec|Spec]] #P1', '    ![[image.png]]']);
+  await openBoard(page, { markdown, lang: 'en' });
+  await page.locator('.kp-item-title-row').dblclick();
+  const field = page.locator('textarea.kanban-plugin__item-input');
+  await field.fill('Spec see [[Other]]\n![[image.png]]');
+  await page.getByLabel('Save card').click();
+  await expect(field).toHaveValue(/Other/);
+  await expect(page.locator('#notice')).toContainText('detail note');
+  expect(await source(page)).toBe(markdown);
+  await field.press('Escape');
+  await tab(page, 'Timeline').click();
+  await page.locator('.kp-tl-unscheduled-item .kp-body-indicator-badge').click();
+  await expect(page.getByRole('dialog').locator('.kp-modal-body-editor')).toHaveValue(
+    '![[image.png]]'
+  );
+});
+
+test('cached preview removes old listeners and disconnects its observer on unload', async ({
+  page,
+}) => {
+  await openBoard(page);
+  const counts = await page.evaluate(async () => {
+    const preview = new window.BasicMarkdownRenderer(
+      { _loaded: true, app: window.app, file: { path: 'Demo.md' } },
+      '0'
+    );
+    const node = preview.containerEl;
+    let visits = 0;
+    const click = () => {
+      const event = new MouseEvent('click');
+      Object.defineProperty(event, 'targetNode', {
+        get() {
+          visits++;
+          return node;
+        },
+      });
+      node.dispatchEvent(event);
+    };
+    preview.load();
+    await preview.renderCapability.promise;
+    for (let i = 1; i <= 20; i++) {
+      preview.set(String(i));
+      await preview.renderCapability.promise;
+    }
+    click();
+    const before = visits;
+    preview.unload();
+    click();
+    return [before, visits, !!preview.observer];
+  });
+  expect(counts).toEqual([1, 1, false]);
+});
+
+test('new tasks use the current title and description on CodeMirror submit', async ({ page }) => {
+  await openBoard(page, { markdown: reviewBoard(['- [ ] Before']), lang: 'en', codeMirror: true });
+  await page.locator('.kp-toolbar .kp-primary-btn').click();
+  await page.locator('#kp-task-title-input').fill('New title');
+  await page.locator('.kp-task-description summary').click();
+  const editor = page.locator('.kp-modal-body-editor .cm-content');
+  await editor.click();
+  await page.keyboard.type('New description');
+  await editor.press('ControlOrMeta+Enter');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const saved = await source(page);
+  expect(saved).toContain('- [ ] New title\n    New description');
+  await openBoard(page, { markdown: saved });
+  await expect(card(page, 'New title')).toContainText('New description');
+});
+
+test('inline CodeMirror respects both newline settings and continues nonempty lists', async ({
+  page,
+}) => {
+  for (const useEnter of [false, true]) {
+    await openBoard(page, {
+      markdown: reviewBoard(['- [ ] Before']),
+      lang: 'en',
+      codeMirror: true,
+    });
+    if (useEnter)
+      await page.evaluate(() => {
+        window.boardManager.getAView().plugin.settings['new-line-trigger'] = 'enter';
+      });
+    await page.locator('.kp-item-title-row').dblclick();
+    const editor = page.locator('.kp-inline-editor-wrap .cm-content');
+    await editor.press('End');
+    await editor.press(useEnter ? 'Enter' : 'ControlOrMeta+Enter');
+    await page.keyboard.type('- [ ] Child');
+    await editor.press('Enter');
+    await expect(editor).toBeVisible();
+    await page.keyboard.type('Notes');
+    await editor.press(useEnter ? 'Shift+Enter' : 'Enter');
+    await expect(editor).toHaveCount(0);
+    expect(await source(page)).toContain('- [ ] Before\n    - [ ] Child\n    Notes');
+  }
+});
+
+test('CRLF and tab indents survive edits and a board reload', async ({ page }) => {
+  const markdown = reviewBoard([
+    '- [ ] Parent ^top',
+    '\t- [ ] Child',
+    '\t\t- [ ] Nested ^sub',
+  ]).replace(/\n/g, '\r\n');
+  await openBoard(page, { markdown });
+  await card(page, 'Parent').locator('.kp-card-body input').last().press('Space');
+  const saved = await source(page);
+  expect(saved).toContain('Parent ^top\r\n\t- [ ] Child\r\n\t\t- [x] Nested ^sub');
+  expect(saved.replace(/\r\n/g, '')).not.toContain('\n');
+  await openBoard(page, { markdown: saved });
+  await expect(card(page, 'Parent').locator('.kp-subtask-progress')).toHaveText('1/2');
 });

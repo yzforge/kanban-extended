@@ -25,7 +25,7 @@ export function useStoredScrollState(id: string, index: number | undefined) {
       el.win.requestAnimationFrame(() => {
         const state = scrollStateManager.getScrollState(id);
 
-        if (state && (state.x !== 0 || state.y !== 0)) {
+        if (scrollRef.current && state && (state.x !== 0 || state.y !== 0)) {
           scrollRef.current.scrollLeft = state.x;
           scrollRef.current.scrollTop = state.y;
         }

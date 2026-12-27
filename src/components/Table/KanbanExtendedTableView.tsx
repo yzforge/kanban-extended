@@ -498,18 +498,7 @@ export const KanbanExtendedTableView = memo(function KanbanExtendedTableView({
                             searchQuery={search?.query || undefined}
                           />
                         </div>
-                        <CardBodyBadge
-                          titleRaw={row.item.data.titleRaw}
-                          onClick={() =>
-                            openTaskModal?.({
-                              mode: 'edit',
-                              laneIndex: row.laneIndex,
-                              path,
-                              item: row.item,
-                              focusTitle: false,
-                            })
-                          }
-                        />
+                        <CardBodyBadge item={row.item} path={path} />
                         <div className="kp-table-title-actions">
                           <button
                             type="button"

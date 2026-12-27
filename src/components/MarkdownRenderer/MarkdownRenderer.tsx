@@ -91,17 +91,20 @@ export class BasicMarkdownRenderer extends Component {
   // eslint-disable-next-line react/require-render-return -- Obsidian Component async render method, not a React component render
   async render() {
     const { containerEl, renderCapability } = this;
-    containerEl.empty();
+    // Host renderers can keep writing after their promise has been superseded.
+    // Give each render its own subtree while keeping the observed shell stable.
+    const target = containerEl.ownerDocument.createElement('div');
+    containerEl.replaceChildren(target);
     try {
       await ObsidianRenderer.render(
         this.view.app,
         this.markdown,
-        containerEl,
+        target,
         this.view.file.path,
         this
       );
     } catch (error) {
-      if (this.renderCapability === renderCapability) containerEl.textContent = this.markdown;
+      if (this.renderCapability === renderCapability) target.textContent = this.markdown;
       console.warn('Kanban Extended: Markdown preview unavailable', error);
     } finally {
       renderCapability.resolve();

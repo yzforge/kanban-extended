@@ -14,13 +14,14 @@ import {
 import { bi, t } from 'src/lang/helpers';
 
 import { BoardModifiers } from '../../helpers/boardModifiers';
-import { escapeRegExpStr, generateInstanceId } from '../helpers';
+import { generateInstanceId } from '../helpers';
 import { EditState, Item } from '../types';
 import {
   constructDatePicker,
   constructMenuDatePickerOnChange,
   constructMenuTimePickerOnChange,
   constructTimePicker,
+  setMenuField,
 } from './helpers';
 
 interface UseItemMenuParams {
@@ -222,13 +223,7 @@ export function useItemMenu({
                 e.view,
                 stateManager,
                 coordinates,
-                constructMenuDatePickerOnChange({
-                  stateManager,
-                  boardModifiers,
-                  item,
-                  hasDate,
-                  path,
-                }),
+                constructMenuDatePickerOnChange({ stateManager, boardModifiers, item }),
                 item.data.metadata.date?.toDate()
               );
             });
@@ -238,20 +233,7 @@ export function useItemMenu({
         menu.addItem((i) => {
           i.setIcon('lucide-x')
             .setTitle(t('Remove date'))
-            .onClick(() => {
-              const shouldLinkDates = stateManager.getSetting('link-date-to-daily-note');
-              const dateTrigger = stateManager.getSetting('date-trigger');
-              const contentMatch = shouldLinkDates
-                ? '(?:\\[[^\\]]+\\]\\([^\\)]+\\)|\\[\\[[^\\]]+\\]\\])'
-                : '{[^}]+}';
-              const dateRegEx = new RegExp(
-                `(^|\\s)${escapeRegExpStr(dateTrigger as string)}${contentMatch}`
-              );
-
-              const titleRaw = item.data.titleRaw.replace(dateRegEx, '').trim();
-
-              boardModifiers.updateItem(path, stateManager.updateItemContent(item, titleRaw));
-            });
+            .onClick(() => setMenuField({ stateManager, boardModifiers, item }, 'date', null));
         });
 
         menu.addItem((i) => {
@@ -262,13 +244,7 @@ export function useItemMenu({
                 e.view,
                 stateManager,
                 coordinates,
-                constructMenuTimePickerOnChange({
-                  stateManager,
-                  boardModifiers,
-                  item,
-                  hasTime,
-                  path,
-                }),
+                constructMenuTimePickerOnChange({ stateManager, boardModifiers, item }),
                 item.data.metadata.time
               );
             });
@@ -278,15 +254,7 @@ export function useItemMenu({
           menu.addItem((i) => {
             i.setIcon('lucide-x')
               .setTitle(t('Remove time'))
-              .onClick(() => {
-                const timeTrigger = stateManager.getSetting('time-trigger');
-                const timeRegEx = new RegExp(
-                  `(^|\\s)${escapeRegExpStr(timeTrigger as string)}{([^}]+)}`
-                );
-
-                const titleRaw = item.data.titleRaw.replace(timeRegEx, '').trim();
-                boardModifiers.updateItem(path, stateManager.updateItemContent(item, titleRaw));
-              });
+              .onClick(() => setMenuField({ stateManager, boardModifiers, item }, 'time', null));
           });
         }
       }

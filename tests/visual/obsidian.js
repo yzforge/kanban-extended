@@ -261,3 +261,13 @@ HTMLElement.prototype.removeClass = function (name) {
 HTMLElement.prototype.hasClass = function (name) {
   return this.classList.contains(name);
 };
+window.createSpan = (opts, cb) => {
+  const el = document.createElement('span');
+  el.className = opts.cls;
+  el.textContent = opts.text || '';
+  cb?.(el);
+  return el;
+};
+HTMLElement.prototype.createSpan = function (opts, cb) {
+  return this.appendChild(window.createSpan(opts, cb));
+};

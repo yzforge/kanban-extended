@@ -6,6 +6,7 @@ import {
   hasBodyImage,
   mergeCleanInlineEditText,
   mergeInlineDraft,
+  nextListMarker,
   normalizeBodyForRender,
   parseBodySubtasks,
   shouldContinueListOnEnter,
@@ -196,6 +197,9 @@ test('shouldContinueListOnEnter distinguishes non-empty list lines from empty ma
   assert.equal(shouldContinueListOnEnter('- [ ] '), false);
   assert.equal(shouldContinueListOnEnter('- '), false);
   assert.equal(shouldContinueListOnEnter('Plain task title'), false);
+  assert.equal(nextListMarker('  > 009) [x] done'), '  > 010) [ ] ');
+  assert.equal(nextListMarker('  - [ ]   '), null);
+  assert.equal(nextListMarker('  + a'), '  + ');
 });
 
 test('map rendered tasks to source lines, ignoring code and comments, including ordered lists', () => {
@@ -266,4 +270,41 @@ test('independent edits merge, conflicting edits keep the draft open', () => {
   const link = '[[docs/Spec|Title]] #P1';
   assert.deepEqual(mergeInlineDraft(link, link, 'Title [[Other]]'), { error: 'link' });
   assert.deepEqual(mergeInlineDraft(base, base, '\nBody'), { error: 'empty' });
+});
+
+test('explicit priority and date edits compare against both versions of the hidden fields', () => {
+  const base = 'Review #P1 @{2026-12-20}';
+  const live = 'Review #P0 @{2026-12-22}';
+  for (const draft of [
+    'Review #P2',
+    'Review @{2026-12-23}',
+    'Plan #P2',
+    'Plan @{2026-12-22..2026-12-23}',
+  ]) {
+    assert.deepEqual(mergeInlineDraft(base, live, draft), { error: 'conflict' });
+  }
+  assert.deepEqual(mergeInlineDraft(base, live, 'Review #P0 @{2026-12-22}'), { raw: live });
+  assert.deepEqual(mergeInlineDraft(base, live, 'Plan'), { raw: 'Plan #P0 @{2026-12-22}' });
+  assert.deepEqual(mergeInlineDraft(base, 'Renamed #P1 @{2026-12-22}', 'Review #P2'), {
+    raw: 'Renamed #P2 @{2026-12-22}',
+  });
+  assert.deepEqual(
+    mergeInlineDraft('A !{2026-12-20}', 'A !{2026-12-22}', 'A !{2026-12-23}', { trigger: '!' }),
+    { error: 'conflict' }
+  );
+});
+
+test('comment detection ignores literal and escaped percent signs', () => {
+  for (const example of [
+    'text ' + String.fromCharCode(96) + '%%' + String.fromCharCode(96),
+    '\\%%',
+    '%\\%',
+  ]) {
+    const body = example + '\n- [ ] Real\n\n%%\n- [ ] Hidden\n%%\n\n- [x] Done';
+    assert.deepEqual(parseBodySubtasks(body), { total: 2, completed: 1 });
+    assert.equal(
+      toggleBodyCheckbox('Title\n' + body, 0),
+      'Title\n' + body.replace('[ ] Real', '[x] Real')
+    );
+  }
 });

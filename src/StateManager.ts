@@ -21,6 +21,7 @@ import {
   findReopenLaneIndex,
   getDefaultPresetTags,
   isCompletedLane,
+  mapTaskTitle,
   sanitizePriorityConfig,
   setPriorityInRawTitle,
   updateTaskRawTitle,
@@ -508,29 +509,22 @@ export class StateManager {
     }
   }
 
+  appendArchiveDate = (item: Item) => {
+    const date = moment().format(this.getSetting('archive-date-format'));
+    const separator = this.getSetting('archive-date-separator');
+    const after = this.getSetting('append-archive-date');
+    const raw = mapTaskTitle(item.data.titleRaw, (head) => {
+      const parts = [date, separator, head].filter(Boolean);
+      return (after ? parts.reverse() : parts).join(' ');
+    });
+    return this.updateItemContent(item, raw);
+  };
+
   async archiveCompletedCards() {
     const board = this.state;
 
     const archived: Item[] = [];
     const shouldAppendArchiveDate = !!this.getSetting('archive-with-date');
-    const archiveDateSeparator = this.getSetting('archive-date-separator');
-    const archiveDateFormat = this.getSetting('archive-date-format');
-    const archiveDateAfterTitle = this.getSetting('append-archive-date');
-
-    const appendArchiveDate = (item: Item) => {
-      const newTitle = [moment().format(archiveDateFormat)];
-
-      if (archiveDateSeparator) newTitle.push(archiveDateSeparator);
-
-      newTitle.push(item.data.titleRaw);
-
-      if (archiveDateAfterTitle) newTitle.reverse();
-
-      const titleRaw = newTitle.join(' ');
-
-      return this.parser.updateItemContent(item, titleRaw);
-    };
-
     const lanes = board.children.map((lane) => {
       // A guessed status is not enough to bulk archive an unchecked task.
       const done = lane.data.shouldMarkItemsComplete;
@@ -557,7 +551,7 @@ export class StateManager {
           },
           data: {
             archive: {
-              $push: shouldAppendArchiveDate ? archived.map(appendArchiveDate) : archived,
+              $push: shouldAppendArchiveDate ? archived.map(this.appendArchiveDate) : archived,
             },
           },
         })

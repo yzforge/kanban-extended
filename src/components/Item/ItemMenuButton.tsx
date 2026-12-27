@@ -1,15 +1,14 @@
 import classcat from 'classcat';
 import Preact from 'preact/compat';
-import { Dispatch, StateUpdater } from 'preact/hooks';
 import { bi, t } from 'src/lang/helpers';
 
 import { Icon } from '../Icon/Icon';
 import { c } from '../helpers';
-import { EditState, EditingState, isEditing } from '../types';
+import { EditState, isEditing } from '../types';
 
 interface ItemMenuButtonProps {
   editState: EditState;
-  setEditState: Dispatch<StateUpdater<EditState>>;
+  onCancel: () => void;
   onSave: () => void;
   showMenu: (e: MouseEvent, internalLinkPath?: string) => void;
   onQuickEdit?: () => void;
@@ -21,7 +20,7 @@ interface ItemMenuButtonProps {
 
 export const ItemMenuButton = Preact.memo(function ItemMenuButton({
   editState,
-  setEditState,
+  onCancel,
   onSave,
   showMenu,
   onQuickEdit,
@@ -51,34 +50,7 @@ export const ItemMenuButton = Preact.memo(function ItemMenuButton({
       ])}
     >
       {isEditing(editState) ? (
-        <>
-          <button
-            type="button"
-            data-ignore-drag={true}
-            onPointerDown={(e) => e.preventDefault()}
-            onClick={(e) => {
-              e.stopPropagation();
-              onSave();
-            }}
-            className={`${c('item-postfix-button')} ${c('ignore-click-outside')} is-enabled clickable-icon`}
-            aria-label={bi('保存卡片', 'Save card')}
-          >
-            <Icon name="lucide-check" />
-          </button>
-          <button
-            type="button"
-            data-ignore-drag={true}
-            onPointerDown={(e) => e.preventDefault()}
-            onClick={(e) => {
-              e.stopPropagation();
-              setEditState(EditingState.cancel);
-            }}
-            className={`${c('item-postfix-button')} ${c('ignore-click-outside')} is-enabled clickable-icon`}
-            aria-label={t('Cancel')}
-          >
-            <Icon name="lucide-x" />
-          </button>
-        </>
+        <InlineEditActions onSave={onSave} onCancel={onCancel} />
       ) : (
         <>
           {onCreateOrOpenNote && (
@@ -158,3 +130,42 @@ export const ItemMenuButton = Preact.memo(function ItemMenuButton({
     </div>
   );
 });
+
+export function InlineEditActions({
+  onSave,
+  onCancel,
+  swimlane = false,
+}: {
+  onSave: () => void;
+  onCancel: () => void;
+  swimlane?: boolean;
+}) {
+  const actions = [
+    { icon: 'lucide-check', label: bi('保存卡片', 'Save card'), run: onSave },
+    { icon: 'lucide-x', label: t('Cancel'), run: onCancel },
+  ];
+  return (
+    <>
+      {actions.map(({ icon, label, run }) => (
+        <button
+          key={icon}
+          type="button"
+          data-ignore-drag={true}
+          onPointerDown={(e) => e.preventDefault()}
+          onClick={(e) => {
+            e.stopPropagation();
+            run();
+          }}
+          className={classcat([
+            'clickable-icon',
+            c('ignore-click-outside'),
+            swimlane ? 'kp-card-action-btn' : c('item-postfix-button') + ' is-enabled',
+          ])}
+          aria-label={label}
+        >
+          <Icon name={icon} />
+        </button>
+      ))}
+    </>
+  );
+}

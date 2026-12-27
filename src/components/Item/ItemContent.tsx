@@ -1,8 +1,6 @@
 import classcat from 'classcat';
 import { memo } from 'preact/compat';
-import { useCallback, useContext, useMemo, useRef } from 'preact/hooks';
-import { useNestedEntityPath } from 'src/dnd/components/Droppable';
-import { Path } from 'src/dnd/types';
+import { useCallback, useContext, useMemo } from 'preact/hooks';
 import { toggleMarkdownCheckbox } from 'src/helpers/cardBody';
 import {
   formatCardTitleForDisplay,
@@ -11,11 +9,7 @@ import {
   getPriorityToneClass,
   getSemanticTagTone,
 } from 'src/helpers/taskMetadata';
-import {
-  getLinkedProjectCanvas,
-  getLinkedTaskNote,
-  openExistingVaultFile,
-} from 'src/helpers/taskNoteService';
+import { getLinkedProjectCanvas, getLinkedTaskNote } from 'src/helpers/taskNoteService';
 import { bi, getLocaleCode } from 'src/lang/helpers';
 import { getTaskStatusDone, toggleTaskString } from 'src/parsers/helpers/inlineMetadata';
 
@@ -38,11 +32,10 @@ import {
   constructTimePicker,
 } from './helpers';
 import { showFieldMenu } from './quickFields';
-import type { useInlineCardEditor } from './useInlineCardEditor';
+import { type useInlineCardEditor, useLinkedTitle } from './useInlineCardEditor';
 
-export function useDatePickers(item: Item, explicitPath?: Path) {
+export function useDatePickers(item: Item) {
   const { stateManager, boardModifiers } = useContext(KanbanContext);
-  const path = explicitPath || useNestedEntityPath();
 
   return useMemo(() => {
     const onEditDate = (e: MouseEvent) => {
@@ -50,13 +43,7 @@ export function useDatePickers(item: Item, explicitPath?: Path) {
         e.view,
         stateManager,
         { x: e.clientX, y: e.clientY },
-        constructMenuDatePickerOnChange({
-          stateManager,
-          boardModifiers,
-          item,
-          hasDate: true,
-          path,
-        }),
+        constructMenuDatePickerOnChange({ stateManager, boardModifiers, item }),
         item.data.metadata.date?.toDate()
       );
     };
@@ -66,13 +53,7 @@ export function useDatePickers(item: Item, explicitPath?: Path) {
         e.view, // Preact uses real events, so this is safe
         stateManager,
         { x: e.clientX, y: e.clientY },
-        constructMenuTimePickerOnChange({
-          stateManager,
-          boardModifiers,
-          item,
-          hasTime: true,
-          path,
-        }),
+        constructMenuTimePickerOnChange({ stateManager, boardModifiers, item }),
         item.data.metadata.time
       );
     };
@@ -81,7 +62,7 @@ export function useDatePickers(item: Item, explicitPath?: Path) {
       onEditDate,
       onEditTime,
     };
-  }, [boardModifiers, path, item, stateManager]);
+  }, [boardModifiers, item, stateManager]);
 }
 
 export interface ItemContentProps {
@@ -170,7 +151,6 @@ export const ItemContent = memo(function ItemContent({
 }: ItemContentProps) {
   const { stateManager, filePath, boardModifiers } = useContext(KanbanContext);
   const getDateColor = useGetDateColorFn(stateManager);
-  const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
   const priorityLevels = stateManager.getPriorityLevels();
 
   const { onEditDate, onEditTime } = useDatePickers(item);
@@ -221,6 +201,7 @@ export const ItemContent = memo(function ItemContent({
   const linkedNote = !isStatic ? getLinkedTaskNote(stateManager, item) : null;
   const linkedCanvas = !isStatic ? getLinkedProjectCanvas(stateManager, item.data.titleRaw) : null;
   const primaryLinkedFile = linkedNote || linkedCanvas;
+  const titleEvents = useLinkedTitle(primaryLinkedFile);
   const displayTitle = formatCardTitleForDisplay(item.data.title);
   const priority = item.data.metadata.priority;
   const priorityToneClass = getPriorityToneClass(priority, priorityLevels);
@@ -249,23 +230,7 @@ export const ItemContent = memo(function ItemContent({
               'kp-item-title-row',
               { 'has-linked-detail': !!primaryLinkedFile },
             ])}
-            onPointerDown={(e) => {
-              if (!primaryLinkedFile || e.button !== 0) return;
-              pointerDownPosRef.current = { x: e.clientX, y: e.clientY };
-            }}
-            onClick={(e) => {
-              if (!primaryLinkedFile) return;
-              const target = e.target as HTMLElement | null;
-              if (target?.closest('a, button, input, .clickable-icon, .task-list-item-checkbox')) {
-                return;
-              }
-              const start = pointerDownPosRef.current;
-              pointerDownPosRef.current = null;
-              if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5) return;
-              if (activeWindow.getSelection()?.toString()) return;
-              e.stopPropagation();
-              void openExistingVaultFile(stateManager, primaryLinkedFile);
-            }}
+            {...titleEvents}
           >
             {isStatic ? (
               <MarkdownClonedPreviewRenderer

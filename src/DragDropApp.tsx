@@ -1,13 +1,13 @@
-import { isCompletedLane } from 'src/helpers/taskMetadata';
 import classcat from 'classcat';
 import update from 'immutability-helper';
 import { JSX, createPortal, memo, useCallback, useMemo } from 'preact/compat';
+import { isCompletedLane } from 'src/helpers/taskMetadata';
 
 import { KanbanView } from './KanbanView';
 import { DraggableItem } from './components/Item/Item';
 import { DraggableLane } from './components/Lane/Lane';
 import { KanbanContext } from './components/context';
-import { c, maybeCompleteForMove } from './components/helpers';
+import { c, maybeCompleteForMove, toggleTaskItems } from './components/helpers';
 import { Board, DataTypes, Item, Lane } from './components/types';
 import { DndContext } from './dnd/components/DndContext';
 import { DragOverlay } from './dnd/components/DragOverlay';
@@ -22,11 +22,7 @@ import {
 import { getBoardModifiers } from './helpers/boardModifiers';
 import KanbanPlugin from './main';
 import { frontmatterKey } from './parsers/common';
-import {
-  getTaskStatusDone,
-  getTaskStatusPreDone,
-  toggleTask,
-} from './parsers/helpers/inlineMetadata';
+import { getTaskStatusDone, getTaskStatusPreDone } from './parsers/helpers/inlineMetadata';
 
 export function createApp(win: Window, plugin: KanbanPlugin) {
   return <DragDropApp win={win} plugin={plugin} />;
@@ -55,17 +51,15 @@ export function DragDropApp({ win, plugin }: { win: Window; plugin: KanbanPlugin
         try {
           const items: Item[] = data.content.map((title: string) => {
             let item = stateManager.getNewItem(title, ' ');
-            const isComplete = isCompletedLane(destinationParent?.data?.title, destinationParent?.data?.shouldMarkItemsComplete);
+            const isComplete = isCompletedLane(
+              destinationParent?.data?.title,
+              destinationParent?.data?.shouldMarkItemsComplete
+            );
 
             if (isComplete) {
               item = update(item, { data: { checkChar: { $set: getTaskStatusPreDone() } } });
-              const updates = toggleTask(item, stateManager.file);
-              if (updates) {
-                const [itemStrings, checkChars, thisIndex] = updates;
-                const nextItem = itemStrings[thisIndex];
-                const checkChar = checkChars[thisIndex];
-                return stateManager.getNewItem(nextItem, checkChar);
-              }
+              const updates = toggleTaskItems(stateManager, item);
+              if (updates) return updates.items[updates.original];
             }
 
             return update(item, {
@@ -74,9 +68,7 @@ export function DragDropApp({ win, plugin }: { win: Window; plugin: KanbanPlugin
                   $set: isComplete,
                 },
                 checkChar: {
-                  $set: isComplete
-                    ? getTaskStatusDone()
-                    : ' ',
+                  $set: isComplete ? getTaskStatusDone() : ' ',
                 },
               },
             });
@@ -186,10 +178,13 @@ export function DragDropApp({ win, plugin }: { win: Window; plugin: KanbanPlugin
           destination?.getWindow().requestAnimationFrame(() => {
             const cards = destination.contentEl.querySelectorAll<HTMLElement>('[data-item-id]');
             const moved = Array.from(cards).find((el) => el.dataset.itemId === dragEntityData.id);
-            moved?.firstElementChild?.animate([
-              { boxShadow: 'inset 0 0 0 2px var(--interactive-accent)' },
-              { boxShadow: 'inset 0 0 0 2px transparent' },
-            ], 900);
+            moved?.firstElementChild?.animate(
+              [
+                { boxShadow: 'inset 0 0 0 2px var(--interactive-accent)' },
+                { boxShadow: 'inset 0 0 0 2px transparent' },
+              ],
+              900
+            );
           });
         }
         return saved;

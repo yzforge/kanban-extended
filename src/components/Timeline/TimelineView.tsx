@@ -508,18 +508,7 @@ export const TimelineView = memo(function TimelineView({
                         <span className="kp-tl-row-title" title={entry.displayTitle}>
                           {entry.displayTitle}
                         </span>
-                        <CardBodyBadge
-                          titleRaw={entry.item.data.titleRaw}
-                          onClick={() =>
-                            openTaskModal?.({
-                              mode: 'edit',
-                              laneIndex: entry.laneIndex,
-                              path,
-                              item: entry.item,
-                              focusTitle: false,
-                            })
-                          }
-                        />
+                        <CardBodyBadge item={entry.item} path={path} />
                         <span
                           className={classcat([
                             'kp-tl-lane-chip',
@@ -686,13 +675,7 @@ export const TimelineView = memo(function TimelineView({
                     </span>
                   )}
                   <span className="kp-tl-unscheduled-title">{entry.displayTitle}</span>
-                  <CardBodyBadge
-                    titleRaw={entry.item.data.titleRaw}
-                    onClick={() => openTaskModal?.({
-                      mode: 'edit', laneIndex: entry.laneIndex, path,
-                      item: entry.item, focusTitle: false,
-                    })}
-                  />
+                  <CardBodyBadge item={entry.item} path={path} />
                   {entry.tags.length > 0 && (
                     <div className="kp-tl-unscheduled-tags">
                       {entry.tags.map((tag) => (

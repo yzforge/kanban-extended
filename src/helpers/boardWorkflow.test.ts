@@ -159,6 +159,22 @@ function removeFile(m, path) {
 }
 
 describe('board workflow', () => {
+  it('preserves lazy continuations, mixed indentation and hard breaks across unrelated saves', async () => {
+    for (const parent of ['- [ ] Parent\nouter\n    - [ ] inner', '- [x] Parent  \n    body']) {
+      let markdown = sample.replace('- [ ] 测试', parent + '\n- [ ] 测试');
+      for (const priority of ['P2', 'P0']) {
+        const m = await open(markdown);
+        m.updateItemMetadata([0, 1], { priority });
+        markdown = m.getAView().data;
+        assert.ok(markdown.includes(parent), markdown);
+        assert.ok(markdown.includes('测试 #' + priority), markdown);
+      }
+      const m = await open(markdown);
+      m.updateItemMetadata([0, 0], { priority: 'P2' });
+      assert.ok(m.getAView().data.includes(parent.replace('Parent', 'Parent #P2')), m.getAView().data);
+    }
+  });
+
   it('keeps multiline notes visible to the editor and copies the body once to new details', async () => {
     const m = await open();
     const body = '- First\n- Second\n    - Nested #P3';

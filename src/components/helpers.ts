@@ -12,6 +12,9 @@ import {
   getTaskStatusPreDone,
   toggleTask,
 } from 'src/parsers/helpers/inlineMetadata';
+import { parseFragment } from 'src/parsers/parseMarkdown';
+import type { Node } from 'unist';
+import { visit } from 'unist-util-visit';
 
 import { PriorityFilterValue, SearchContextProps } from './context';
 import { Board, DataKey, DateColor, Item, Lane, PageData, TagColor } from './types';
@@ -49,6 +52,45 @@ export function generateInstanceId(len: number = 9): string {
     .slice(2, 2 + len);
 }
 
+// Recurrences copy the description. Remove its block anchors only on new
+// occurrences, leaving links, code samples and the original task untouched.
+function withoutCopiedAnchors(manager: StateManager, text: string) {
+  if (!text.includes('^')) return text;
+  const offsets: [number, number][] = [];
+  visit(parseFragment(manager, text), 'blockid', (node: Node) => {
+    const { start, end } = node.position;
+    if (
+      start.line > 1 &&
+      /[ \t]/.test(text[start.offset - 1]) &&
+      /^\^[a-zA-Z0-9-]+$/.test(text.slice(start.offset, end.offset))
+    ) {
+      offsets.push([start.offset, end.offset]);
+    }
+  });
+  for (const [start, end] of offsets.reverse()) {
+    text = text.slice(0, start - 1) + text.slice(end);
+  }
+  return text;
+}
+
+// The Tasks API receives the editable first line, which excludes the
+// parent's block ID. Keep the original item for that occurrence only.
+export function toggleTaskItems(manager: StateManager, item: Item) {
+  const result = toggleTask(item, manager.file);
+  if (!result) return null;
+  const [lines, markers, original] = result;
+  if (lines.length !== markers.length || !lines[original]) return null;
+  const items = lines.map((line, i) => {
+    const checkChar = markers[i];
+    if (i !== original) return manager.getNewItem(withoutCopiedAnchors(manager, line), checkChar);
+    const current = update(item, {
+      data: { checkChar: { $set: checkChar }, checked: { $set: checkChar !== ' ' } },
+    });
+    return line === item.data.titleRaw ? current : manager.updateItemContent(current, line);
+  });
+  return { items, original };
+}
+
 export function maybeCompleteForMove(
   sourceStateManager: StateManager,
   sourceBoard: Board,
@@ -82,22 +124,10 @@ export function maybeCompleteForMove(
     item = update(item, { data: { checkChar: { $set: getTaskStatusPreDone() } } });
   }
 
-  const updates = toggleTask(item, destinationStateManager.file);
-
-  if (updates) {
-    const [itemStrings, checkChars, thisIndex] = updates;
-    let next: Item;
-    let replacement: Item;
-
-    itemStrings.forEach((str, i) => {
-      if (i === thisIndex) {
-        next = destinationStateManager.getNewItem(str, checkChars[i]);
-      } else {
-        replacement = destinationStateManager.getNewItem(str, checkChars[i]);
-      }
-    });
-
-    return { next, replacement };
+  const toggled = toggleTaskItems(destinationStateManager, item);
+  if (toggled) {
+    const { items, original } = toggled;
+    return { next: items[original], replacement: items.find((_, index) => index !== original) };
   }
 
   // It's different, update it
@@ -403,7 +433,15 @@ export function useSearchValue(
         const doneLane = isCompletedLane(lane.data.title, lane.data.shouldMarkItemsComplete);
         let laneMatched = false;
         lane.children.forEach((item) => {
-          if (!matchesProgress(progress, doneLane || item.data.checked, item.data.metadata.dueDateStr, today)) return;
+          if (
+            !matchesProgress(
+              progress,
+              doneLane || item.data.checked,
+              item.data.metadata.dueDateStr,
+              today
+            )
+          )
+            return;
           if (normalizedQuery && !item.data.titleSearch.includes(normalizedQuery)) {
             return;
           }
@@ -462,6 +500,8 @@ export function useSearchValue(
     setIsSearching,
     priorities,
     tags,
-    toggleTag, progress, today,
+    toggleTag,
+    progress,
+    today,
   ]);
 }

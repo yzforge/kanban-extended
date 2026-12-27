@@ -1,13 +1,19 @@
 import { EditorView } from '@codemirror/view';
 import EventEmitter from 'eventemitter3';
-import { TFile, TFolder } from 'obsidian';
+import { MarkdownRenderer as HostMarkdown, TFile, TFolder } from 'obsidian';
 import { render } from 'preact';
 
 import { createApp } from '../../src/DragDropApp';
 import { KanbanView } from '../../src/KanbanView';
 import { SettingsManager } from '../../src/Settings';
 import { StateManager } from '../../src/StateManager';
+import {
+  constructMenuDatePickerOnChange,
+  constructMenuTimePickerOnChange,
+  setMenuField,
+} from '../../src/components/Item/helpers';
 import { BasicMarkdownRenderer } from '../../src/components/MarkdownRenderer/MarkdownRenderer.tsx';
+import { getBoardModifiers } from '../../src/helpers/boardModifiers';
 
 // Exercise the real component's CodeMirror extensions and event lifetimes.
 // Only the private Obsidian parent class is simulated.
@@ -15,7 +21,12 @@ class EditorHost {
   constructor(app, parent, owner) {
     this.app = app;
     this.owner = owner;
-    this.editor = {};
+    this.editor = {
+      newlineAndIndentContinueMarkdownList: () => {
+        window.nativeListCalled = true;
+        this.cm.dispatch(this.cm.state.replaceSelection('\n- [ ] '));
+      },
+    };
     this.cm = new EditorView({
       parent,
       extensions: [
@@ -177,3 +188,27 @@ window.mountBoard = async (markdown) => {
   };
   render(createApp(window, plugin), document.getElementById('app'));
 };
+
+window.probeMenu = (type) => {
+  const stateManager = window.boardManager,
+    item = stateManager.state.children[0].children[0];
+  const boardModifiers = getBoardModifiers(stateManager.getAView(), stateManager);
+  const args = { stateManager, item, boardModifiers };
+  if (type === 'removeDate') setMenuField(args, 'date', null);
+  if (type === 'removeTime') setMenuField(args, 'time', null);
+  if (type === 'date') constructMenuDatePickerOnChange(args)([new Date(2026, 11, 28)]);
+  if (type === 'time') constructMenuTimePickerOnChange(args)('14:00');
+  if (type === 'archive') {
+    stateManager.getAView().plugin.settings['archive-with-date'] = true;
+    stateManager.getAView().plugin.settings['append-archive-date'] = true;
+    boardModifiers.archiveItem([0, 0]);
+  }
+  const d = (
+    type === 'archive'
+      ? stateManager.state.data.archive[0]
+      : stateManager.state.children[0].children[0]
+  ).data;
+  return [d.titleRaw, d.metadata.dueDateStr, d.metadata.timeStr, window.boardMarkdown()];
+};
+
+window.HostMarkdown = HostMarkdown;

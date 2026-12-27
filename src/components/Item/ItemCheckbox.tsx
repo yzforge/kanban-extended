@@ -2,11 +2,12 @@ import update from 'immutability-helper';
 import { memo, useCallback, useEffect, useState } from 'preact/compat';
 import { StateManager } from 'src/StateManager';
 import { Path } from 'src/dnd/types';
-import { getTaskStatusDone, toggleTask } from 'src/parsers/helpers/inlineMetadata';
+import { getTaskStatusDone } from 'src/parsers/helpers/inlineMetadata';
 
 import { BoardModifiers } from '../../helpers/boardModifiers';
 import { Icon } from '../Icon/Icon';
 import { c } from '../helpers';
+import { toggleTaskItems } from '../helpers';
 import { Item } from '../types';
 
 interface ItemCheckboxProps {
@@ -30,15 +31,9 @@ export const ItemCheckbox = memo(function ItemCheckbox({
   const [isHoveringCheckbox, setIsHoveringCheckbox] = useState(false);
 
   const onCheckboxChange = useCallback(() => {
-    const updates = toggleTask(item, stateManager.file);
+    const updates = toggleTaskItems(stateManager, item);
     if (updates) {
-      const [itemStrings, checkChars, thisIndex] = updates;
-      const replacements: Item[] = itemStrings.map((str, i) => {
-        const next = stateManager.getNewItem(str, checkChars[i]);
-        if (i === thisIndex) next.id = item.id;
-        return next;
-      });
-
+      const replacements = updates.items;
       if (replacements.length === 1) {
         stateManager.toggleItemCompletion(path, replacements[0]);
       } else {

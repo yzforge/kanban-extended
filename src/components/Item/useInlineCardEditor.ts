@@ -1,35 +1,80 @@
 import { EditorView, ViewUpdate } from '@codemirror/view';
-import { Notice } from 'obsidian';
-import { JSX, useContext, useMemo, useState } from 'preact/compat';
+import { Notice, TFile } from 'obsidian';
+import { JSX, useContext, useEffect, useMemo, useRef, useState } from 'preact/compat';
 import useOnclickOutside from 'react-cool-onclickoutside';
 import {
   extractCleanInlineEditText,
   mergeInlineDraft,
   shouldContinueListOnEnter,
 } from 'src/helpers/cardBody';
+import { openExistingVaultFile } from 'src/helpers/taskNoteService';
 import { bi } from 'src/lang/helpers';
 import { defaultDateTrigger } from 'src/settingHelpers';
 
 import { allowNewLine } from '../Editor/MarkdownEditor';
 import { KanbanContext } from '../context';
 import { c } from '../helpers';
+import { PaneSession } from '../session';
 import { EditState, EditingState, Item, isEditing } from '../types';
 
-export function useInlineCardEditor(item: Item) {
-  const { stateManager, boardModifiers } = useContext(KanbanContext);
-  const [editState, setEditState] = useState<EditState>(EditingState.cancel);
-  // Capture the editing baseline once. A re-render from another pane must
-  // never reset it or replace the text being typed.
-  const session = useMemo(() => {
-    if (!isEditing(editState)) return null;
+// A title click opens its linked file. Wait for a possible second click so
+// editing a card does not also open one or two document panes.
+export function useLinkedTitle(file: TFile | null) {
+  const { stateManager } = useContext(KanbanContext);
+  const start = useRef<{ x: number; y: number }>();
+  const timer = useRef<number>();
+  const clear = () => window.clearTimeout(timer.current);
+  useEffect(() => clear, [file, stateManager]);
+  return {
+    onPointerDown(e: PointerEvent) {
+      clear();
+      if (file && e.button === 0) start.current = { x: e.clientX, y: e.clientY };
+    },
+    onClick(e: MouseEvent) {
+      clear();
+      if (
+        !file ||
+        e.detail > 1 ||
+        e.shiftKey ||
+        (e.target as HTMLElement).closest('a,button,input,.clickable-icon,.task-list-item-checkbox')
+      )
+        return;
+      const down = start.current;
+      start.current = undefined;
+      if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) return;
+      if ((e.currentTarget as HTMLElement).ownerDocument.getSelection()?.toString()) return;
+      e.stopPropagation();
+      timer.current = window.setTimeout(() => {
+        void openExistingVaultFile(stateManager, file);
+      }, 350);
+    },
+  };
+}
+
+export function useInlineCardEditor(item: Item, isStatic = false) {
+  const { stateManager, boardModifiers, filePath } = useContext(KanbanContext);
+  const pane = useContext(PaneSession);
+  const key = JSON.stringify(['inline', filePath, item.id]);
+  const begin = () => {
     const trigger = stateManager.getSetting('date-trigger') || defaultDateTrigger;
     const priorities = stateManager.getPriorityLevels();
     const baseline = item.data.titleRaw;
-    const value = extractCleanInlineEditText(baseline, trigger, priorities);
+    const value = extractCleanInlineEditText(baseline, { trigger, priorities });
     return { baseline, value, draft: value, trigger, priorities, id: item.id };
-  }, [editState]);
-
-  const cancel = () => setEditState(EditingState.cancel);
+  };
+  // Only dirty sessions enter the pane store. Moving a card or switching views
+  // remounts the editor, but must not establish a new baseline for its draft.
+  const [editState, setEditState] = useState<EditState>(() =>
+    !isStatic && pane?.has(key) ? { x: 0, y: 0 } : EditingState.cancel
+  );
+  const session = useMemo(() => {
+    if (isStatic || !isEditing(editState)) return null;
+    return (pane?.get(key) as ReturnType<typeof begin> | undefined) ?? begin();
+  }, [key, editState, isStatic]);
+  const cancel = () => {
+    pane?.delete(key);
+    setEditState(EditingState.cancel);
+  };
   function save() {
     if (!session) return;
     const live = stateManager.findTask(session.id);
@@ -45,8 +90,7 @@ export function useInlineCardEditor(item: Item) {
       session.baseline,
       live.item.data.titleRaw,
       session.draft,
-      session.trigger,
-      session.priorities
+      session
     );
     if ('error' in result) {
       const messages = {
@@ -89,11 +133,14 @@ export function useInlineCardEditor(item: Item) {
 
   const editorProps = session && {
     editState,
-    value: session.value,
+    value: session.draft,
     className: c('item-input'),
     focusOnMount: true,
     onChange(update: ViewUpdate) {
-      if (update.docChanged) session.draft = update.state.doc.toString();
+      if (!update.docChanged) return;
+      session.draft = update.state.doc.toString();
+      if (session.draft === session.value) pane?.delete(key);
+      else pane?.set(key, session);
     },
     onEnter(cm: EditorView, mod: boolean, shift: boolean) {
       if (allowNewLine(stateManager, mod, shift)) return false;
@@ -109,5 +156,5 @@ export function useInlineCardEditor(item: Item) {
     onEscape: cancel,
     onSubmit: save,
   };
-  return { editState, setEditState, save, clickOutsideRef, editorProps, onDoubleClick };
+  return { editState, setEditState, save, cancel, clickOutsideRef, editorProps, onDoubleClick };
 }

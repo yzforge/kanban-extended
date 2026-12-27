@@ -65,20 +65,22 @@ export function listItemToItemData(
   const startNode = item.children.first();
   const endNode = item.children.last();
 
-  const start =
-    startNode.type === 'paragraph'
+  // A Setext underline can turn the first paragraph into a heading. Read
+  // the outer marker from its own source position, independently of the AST
+  // child type. Never remove a second checkbox belonging to the title.
+  const offset = item.position.start.offset;
+  const end = endNode?.position.end.offset ?? item.position.end.offset;
+  const marker = /^(?:[-*+]|\d+[.)])[ \t]+\[([^\]\n])\](?:[ \t]+|(?=\n|$))/.exec(
+    md.slice(offset, end)
+  );
+  const checkChar = marker?.[1] ?? (item.checked ? item.checkChar || ' ' : ' ');
+  const start = marker
+    ? offset + marker[0].length
+    : startNode?.type === 'paragraph'
       ? getNodeContentBoundary(startNode).start
-      : startNode.position.start.offset;
-  // Keep paragraph-final IDs in the body. Only the title owns the parent ID.
-  const end = endNode.position.end.offset;
+      : (startNode?.position.start.offset ?? end);
   const itemBoundary: ContentBoundary = { start, end };
-
   let itemContent = getStringFromBoundary(md, itemBoundary);
-
-  // Handle empty task
-  if (itemContent === '[' + (item.checked ? item.checkChar : ' ') + ']') {
-    itemContent = '';
-  }
 
   const bodyIndent = indent ?? bodyIndentOf(itemContent);
   const original = itemContent;
@@ -112,10 +114,22 @@ export function listItemToItemData(
     }
   );
 
+  const titleRaw = dedentNewLines(title + itemContent.slice(firstLine.length), bodyIndent);
+  // Preserve source spellings that cannot be reconstructed from the editable
+  // text, e.g. lazy continuations, legacy breaks and Markdown hard breaks.
+  const keepSource =
+    breaks.length ||
+    firstLine.trimEnd() !== firstLine ||
+    (original.includes('\n') &&
+      (!bodyIndent ||
+        original
+          .split('\n')
+          .slice(1)
+          .some((line) => line && !line.trim())));
   const itemData: ItemData = {
-    titleRaw: dedentNewLines(title + itemContent.slice(firstLine.length), bodyIndent),
+    titleRaw,
     bodyIndent,
-    legacyContent: breaks.length ? original : undefined,
+    sourceContent: keepSource ? original : undefined,
     blockId,
     title: '',
     titleSearch,
@@ -136,8 +150,8 @@ export function listItemToItemData(
       fileMetadata: undefined,
       fileMetadataOrder: undefined,
     },
-    checked: item.checked,
-    checkChar: item.checked ? item.checkChar || ' ' : ' ',
+    checked: checkChar !== ' ',
+    checkChar,
   };
 
   visit(
@@ -432,17 +446,39 @@ export function astToUnhydratedBoard(
   };
 }
 
-export function updateItemContent(stateManager: StateManager, oldItem: Item, newContent: string) {
-  const indent = oldItem.data.bodyIndent ?? defaultBodyIndent();
-  const md = `- [${oldItem.data.checkChar}] ${addBlockId(indentNewLines(newContent, indent), oldItem)}`;
-
+function parseItemFragment(
+  stateManager: StateManager,
+  checkChar: string,
+  content: string,
+  indent: string
+) {
+  const md = '- [' + checkChar + '] ' + content;
   const ast = parseFragment(stateManager, md);
-  const itemData = listItemToItemData(
-    stateManager,
-    md,
-    (ast.children[0] as List).children[0],
-    indent
-  );
+  return listItemToItemData(stateManager, md, (ast.children[0] as List).children[0], indent);
+}
+
+export function updateItemContent(stateManager: StateManager, oldItem: Item, newContent: string) {
+  const { bodyIndent, sourceContent, checkChar, titleRaw } = oldItem.data;
+  let indent = bodyIndent ?? defaultBodyIndent();
+  let content = addBlockId(indentNewLines(newContent, indent), oldItem);
+  // When only the first line changed, keep the original continuation
+  // verbatim, including the spaces that mark a Markdown hard break.
+  if (sourceContent && !sourceContent.includes('<br>')) {
+    const sourceBreak = sourceContent.indexOf('\n');
+    const oldBreak = titleRaw.indexOf('\n');
+    const newBreak = newContent.indexOf('\n');
+    if (
+      sourceBreak >= 0 &&
+      oldBreak >= 0 &&
+      newBreak >= 0 &&
+      titleRaw.slice(oldBreak) === newContent.slice(newBreak)
+    ) {
+      const suffix = sourceContent.slice(0, sourceBreak).trimEnd().length;
+      content = content.split('\n', 1)[0] + sourceContent.slice(suffix);
+      indent = bodyIndent;
+    }
+  }
+  const itemData = parseItemFragment(stateManager, checkChar, content, indent);
   const newItem = update(oldItem, {
     data: {
       $set: itemData,
@@ -465,15 +501,12 @@ export function newItem(
   forceEdit?: boolean
 ) {
   const indent = defaultBodyIndent();
-  const md = `- [${checkChar}] ${indentNewLines(newContent, indent)}`;
-  const ast = parseFragment(stateManager, md);
-  const itemData = listItemToItemData(
+  const itemData = parseItemFragment(
     stateManager,
-    md,
-    (ast.children[0] as List).children[0],
+    checkChar,
+    indentNewLines(newContent, indent),
     indent
   );
-
   itemData.forceEditMode = !!forceEdit;
 
   const newItem: Item = {
@@ -500,7 +533,7 @@ export function reparseBoard(stateManager: StateManager, board: Board) {
             children: {
               $set: lane.children.map((item) => {
                 const parsed = updateItemContent(stateManager, item, item.data.titleRaw);
-                parsed.data.legacyContent = item.data.legacyContent;
+                parsed.data.sourceContent = item.data.sourceContent;
                 return parsed;
               }),
             },
@@ -516,7 +549,7 @@ export function reparseBoard(stateManager: StateManager, board: Board) {
 
 function itemToMd(item: Item) {
   const content =
-    item.data.legacyContent ??
+    item.data.sourceContent ??
     addBlockId(indentNewLines(item.data.titleRaw, item.data.bodyIndent), item);
   return `- [${item.data.checkChar}] ${content}`;
 }

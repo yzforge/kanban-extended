@@ -1,8 +1,8 @@
 import { FileWithPath, fromEvent } from 'file-selector';
 import { TFile, TFolder, htmlToMarkdown, moment, parseLinktext, setIcon } from 'obsidian';
 import { StateManager } from 'src/StateManager';
-import { Path } from 'src/dnd/types';
 import { buildLinkToDailyNote } from 'src/helpers';
+import { mapTaskTitle } from 'src/helpers/taskMetadata';
 import { getTaskStatusDone } from 'src/parsers/helpers/inlineMetadata';
 
 import { BoardModifiers } from '../../helpers/boardModifiers';
@@ -83,45 +83,45 @@ export function constructDatePicker(
   );
 }
 
-interface ConstructMenuDatePickerOnChangeParams {
+interface PickerTarget {
   stateManager: StateManager;
   boardModifiers: BoardModifiers;
   item: Item;
-  hasDate: boolean;
-  path: Path;
 }
 
-export function constructMenuDatePickerOnChange({
-  stateManager,
-  boardModifiers,
-  item,
-  hasDate,
-  path,
-}: ConstructMenuDatePickerOnChangeParams) {
-  const dateFormat = stateManager.getSetting('date-format');
-  const shouldLinkDates = stateManager.getSetting('link-date-to-daily-note');
-  const dateTrigger = stateManager.getSetting('date-trigger');
-  const contentMatch = shouldLinkDates
-    ? '(?:\\[[^\\]]+\\]\\([^)]+\\)|\\[\\[[^\\]]+\\]\\])'
-    : '{[^}]+}';
-  const dateRegEx = new RegExp(`(^|\\s)${escapeRegExpStr(dateTrigger as string)}${contentMatch}`);
+// Pickers can outlive the card's original position. Resolve the current card
+// before editing its first line, keeping concurrent changes to the body.
+export function setMenuField(
+  { stateManager, boardModifiers, item }: PickerTarget,
+  field: 'date' | 'time',
+  value: string | null
+) {
+  const live = stateManager.findTask(item.id);
+  if (!live) return;
+  const trigger = stateManager.getSetting(field === 'date' ? 'date-trigger' : 'time-trigger');
+  const token = value == null ? '' : trigger + value;
+  const pattern =
+    field === 'time' ? '{[^}]+}' : '(?:{[^}]+}|\\[[^\\]]+\\]\\([^)]+\\)|\\[\\[[^\\]]+\\]\\])';
+  const match = new RegExp('(^|\\s)' + escapeRegExpStr(trigger) + pattern);
+  const raw = mapTaskTitle(live.item.data.titleRaw, (head) => {
+    if (match.test(head))
+      return head.replace(match, (_, space) => (token ? space + token : '')).trim();
+    return token ? (head + ' ' + token).trim() : head;
+  });
+  if (raw !== live.item.data.titleRaw) {
+    boardModifiers.updateItem(live.path, stateManager.updateItemContent(live.item, raw));
+  }
+}
 
+export function constructMenuDatePickerOnChange(target: PickerTarget) {
+  const { stateManager } = target;
   return (dates: Date[]) => {
-    const date = dates[0];
-    const formattedDate = moment(date).format(dateFormat);
-    const wrappedDate = shouldLinkDates
-      ? buildLinkToDailyNote(stateManager.app, formattedDate)
-      : `{${formattedDate}}`;
-
-    let titleRaw = item.data.titleRaw;
-
-    if (hasDate) {
-      titleRaw = item.data.titleRaw.replace(dateRegEx, `$1${dateTrigger}${wrappedDate}`);
-    } else {
-      titleRaw = `${item.data.titleRaw} ${dateTrigger}${wrappedDate}`;
-    }
-
-    boardModifiers.updateItem(path, stateManager.updateItemContent(item, titleRaw));
+    if (!dates.length) return;
+    const date = moment(dates[0]).format(stateManager.getSetting('date-format'));
+    const value = stateManager.getSetting('link-date-to-daily-note')
+      ? buildLinkToDailyNote(stateManager.app, date)
+      : '{' + date + '}';
+    setMenuField(target, 'date', value);
   };
 }
 
@@ -242,35 +242,8 @@ export function constructTimePicker(
   });
 }
 
-interface ConstructMenuTimePickerOnChangeParams {
-  stateManager: StateManager;
-  boardModifiers: BoardModifiers;
-  item: Item;
-  hasTime: boolean;
-  path: Path;
-}
-
-export function constructMenuTimePickerOnChange({
-  stateManager,
-  boardModifiers,
-  item,
-  hasTime,
-  path,
-}: ConstructMenuTimePickerOnChangeParams) {
-  const timeTrigger = stateManager.getSetting('time-trigger');
-  const timeRegEx = new RegExp(`(^|\\s)${escapeRegExpStr(timeTrigger as string)}{([^}]+)}`);
-
-  return (time: string) => {
-    let titleRaw = item.data.titleRaw;
-
-    if (hasTime) {
-      titleRaw = item.data.titleRaw.replace(timeRegEx, `$1${timeTrigger}{${time}}`);
-    } else {
-      titleRaw = `${item.data.titleRaw} ${timeTrigger}{${time}}`;
-    }
-
-    boardModifiers.updateItem(path, stateManager.updateItemContent(item, titleRaw));
-  };
+export function constructMenuTimePickerOnChange(target: PickerTarget) {
+  return (time: string) => setMenuField(target, 'time', '{' + time + '}');
 }
 
 export function getItemClassModifiers(item: Item) {
@@ -372,10 +345,7 @@ function handleFiles(stateManager: StateManager, files: FileWithPath[], isPaste?
   );
 }
 
-async function handleNullDraggable(
-  stateManager: StateManager,
-  e: DragEvent | ClipboardEvent
-) {
+async function handleNullDraggable(stateManager: StateManager, e: DragEvent | ClipboardEvent) {
   const isClipboardEvent = (e as DragEvent).view ? false : true;
   const forcePlaintext = isClipboardEvent ? stateManager.getAView().isShiftPressed : false;
   const transfer = isClipboardEvent

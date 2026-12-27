@@ -1,6 +1,7 @@
 import classcat from 'classcat';
 import { Notice } from 'obsidian';
 import { memo, useCallback, useContext, useEffect, useMemo, useState } from 'preact/compat';
+import type { Path } from 'src/dnd/types';
 import {
   normalizeBodyForRender,
   summarizeCardBody,
@@ -225,15 +226,13 @@ export const CardBody = memo(function CardBody({
 });
 
 export interface CardBodyBadgeProps {
-  titleRaw: string;
-  onClick: (e: MouseEvent) => void;
+  item: Item;
+  path: Path;
 }
 
-export const CardBodyBadge = memo(function CardBodyBadge({
-  titleRaw,
-  onClick,
-}: CardBodyBadgeProps) {
-  const body = taskBody(titleRaw);
+export const CardBodyBadge = memo(function CardBodyBadge({ item, path }: CardBodyBadgeProps) {
+  const { openTaskModal } = useContext(KanbanContext);
+  const body = taskBody(item.data.titleRaw);
   const trimmed = body.trim();
   const locale = getLocaleCode();
 
@@ -269,7 +268,7 @@ export const CardBodyBadge = memo(function CardBodyBadge({
       aria-label={tooltip}
       onClick={(e) => {
         e.stopPropagation();
-        onClick(e);
+        openTaskModal?.({ mode: 'edit', item, path, laneIndex: path[0], focusTitle: false });
       }}
     >
       {subtasks.total > 0 ? (

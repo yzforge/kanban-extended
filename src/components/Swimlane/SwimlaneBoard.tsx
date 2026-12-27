@@ -34,10 +34,10 @@ import {
   createOrOpenTaskDetailNote,
   getLinkedProjectCanvas,
   getLinkedTaskNote,
-  openExistingVaultFile,
 } from 'src/helpers/taskNoteService';
-import { bi, getLocaleCode, isChineseLocale, t } from 'src/lang/helpers';
-import { useInlineCardEditor } from '../Item/useInlineCardEditor';
+import { bi, getLocaleCode, isChineseLocale } from 'src/lang/helpers';
+import { InlineEditActions } from '../Item/ItemMenuButton';
+import { useLinkedTitle, useInlineCardEditor } from '../Item/useInlineCardEditor';
 
 import { MarkdownEditor } from '../Editor/MarkdownEditor';
 import { Icon } from '../Icon/Icon';
@@ -48,7 +48,7 @@ import { useItemMenu } from '../Item/ItemMenu';
 import { MarkdownRenderer } from '../MarkdownRenderer/MarkdownRenderer';
 import { KanbanContext, SearchContext } from '../context';
 import { c } from '../helpers';
-import { Board, EditingState, Item } from '../types';
+import { Board, Item } from '../types';
 
 const ZOOM_LEVELS = [0.8, 0.9, 1, 1.1] as const;
 const DRAG_THRESHOLD_PX = 5;
@@ -109,7 +109,6 @@ const SwimlaneCard = memo(function SwimlaneCard({
   const inline = useInlineCardEditor(item);
   const { setEditState } = inline;
   const path = useMemo(() => [laneIndex, laneItemIndex], [laneIndex, laneItemIndex]);
-  const titlePointerStartRef = useRef<{ x: number; y: number } | null>(null);
   const isCardEditing = !!inline.editorProps;
 
   const onOpenQuickEdit = useCallback(() => {
@@ -189,6 +188,7 @@ const SwimlaneCard = memo(function SwimlaneCard({
   const linkedNote = getLinkedTaskNote(stateManager, item);
   const linkedCanvas = getLinkedProjectCanvas(stateManager, item.data.titleRaw);
   const primaryLinkedFile = linkedNote || linkedCanvas;
+  const titleEvents = useLinkedTitle(primaryLinkedFile);
   const hasLinkedNote = !!linkedNote;
   const hasLinkedCanvas = !!linkedCanvas;
   const indicatorCount = (hasLinkedNote ? 1 : 0) + (hasLinkedCanvas ? 1 : 0);
@@ -255,36 +255,7 @@ const SwimlaneCard = memo(function SwimlaneCard({
           data-ignore-drag={true}
         >
           <div className="kp-swimlane-inline-edit-bar">
-            <button
-              type="button"
-              className={classcat([
-                'kp-card-action-btn clickable-icon',
-                c('ignore-click-outside'),
-              ])}
-              aria-label={bi('保存卡片', 'Save card')}
-              onPointerDown={(e) => e.preventDefault()}
-              onClick={(e) => {
-                e.stopPropagation();
-                inline.save();
-              }}
-            >
-              <Icon name="lucide-check" />
-            </button>
-            <button
-              type="button"
-              className={classcat([
-                'kp-card-action-btn clickable-icon',
-                c('ignore-click-outside'),
-              ])}
-              aria-label={t('Cancel')}
-              onPointerDown={(e) => e.preventDefault()}
-              onClick={(e) => {
-                e.stopPropagation();
-                setEditState(EditingState.cancel);
-              }}
-            >
-              <Icon name="lucide-x" />
-            </button>
+            <InlineEditActions swimlane onSave={inline.save} onCancel={inline.cancel} />
           </div>
           <MarkdownEditor {...inline.editorProps} />
         </div>
@@ -304,21 +275,7 @@ const SwimlaneCard = memo(function SwimlaneCard({
                 'kp-item-title-row',
                 { 'has-linked-detail': !!primaryLinkedFile },
               ])}
-              onPointerDown={(e) => {
-                if (!primaryLinkedFile || e.button !== 0) return;
-                titlePointerStartRef.current = { x: e.clientX, y: e.clientY };
-              }}
-              onClick={(e) => {
-                if (!primaryLinkedFile) return;
-                const target = e.target as HTMLElement | null;
-                if (target?.closest('a, button, input, .clickable-icon')) return;
-                const start = titlePointerStartRef.current;
-                titlePointerStartRef.current = null;
-                if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5) return;
-                if (activeWindow.getSelection()?.toString()) return;
-                e.stopPropagation();
-                void openExistingVaultFile(stateManager, primaryLinkedFile);
-              }}
+              {...titleEvents}
             >
               <MarkdownRenderer
                 entityId={item.id}

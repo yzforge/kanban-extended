@@ -6,6 +6,7 @@ import { EditorPosition, Editor as ObsidianEditor, Platform } from 'obsidian';
 import { MutableRefObject, useContext, useEffect, useRef } from 'preact/compat';
 import { KanbanView } from 'src/KanbanView';
 import { StateManager } from 'src/StateManager';
+import { nextListMarker } from 'src/helpers/cardBody';
 import { t } from 'src/lang/helpers';
 
 import { KanbanContext } from '../context';
@@ -131,12 +132,27 @@ export function MarkdownEditor({
     const enter = (mod: boolean, shift: boolean) => (cm: EditorView) => {
       if (cm.composing) return false;
       if (handlers.current.onEnter(cm, mod, shift)) return true;
-      if (
-        editor?.editor?.newlineAndIndentContinueMarkdownList &&
-        (app.vault as any).getConfig('smartIndentList')
-      ) {
-        editor.editor.newlineAndIndentContinueMarkdownList();
-        return true;
+      if ((app.vault as any).getConfig?.('smartIndentList')) {
+        if (editor?.editor?.newlineAndIndentContinueMarkdownList) {
+          editor.editor.newlineAndIndentContinueMarkdownList();
+          return true;
+        }
+        const { selection, doc } = cm.state;
+        const line = doc.lineAt(selection.main.head);
+        if (
+          selection.ranges.length === 1 &&
+          selection.main.empty &&
+          selection.main.head === line.to
+        ) {
+          const marker = nextListMarker(line.text);
+          if (marker) {
+            cm.dispatch(cm.state.replaceSelection('\n' + marker), {
+              scrollIntoView: true,
+              userEvent: 'input',
+            });
+            return true;
+          }
+        }
       }
       return insertNewline(cm);
     };

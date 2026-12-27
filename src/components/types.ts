@@ -87,7 +87,7 @@ export interface ItemMetadata {
 export interface ItemData {
   blockId?: string;
   bodyIndent?: string;
-  legacyContent?: string;
+  sourceContent?: string;
   checked: boolean;
   checkChar: string;
   title: string;

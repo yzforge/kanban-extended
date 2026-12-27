@@ -220,7 +220,7 @@ export function toggleTask(item: Item, file: TFile): [string[], string[], number
   }
 
   const prefix = `- [${item.data.checkChar}] `;
-  const originalLines = item.data.titleRaw.split(/\n\r?/g);
+  const originalLines = item.data.titleRaw.split(/\r?\n/g);
 
   const taskSettings = getTasksPluginSettings();
   const recurrenceOnNextLine = !!taskSettings?.recurrenceOnNextLine;
@@ -230,7 +230,7 @@ export function toggleTask(item: Item, file: TFile): [string[], string[], number
   if (!result) return null;
 
   const checkChars: string[] = [];
-  const resultLines = result.split(/\n/g).map((line: string, index: number) => {
+  const resultLines = result.replace(/(?:\r?\n)+$/, '').split(/\r?\n/).map((line: string, index: number) => {
     if (recurrenceOnNextLine && index === 0) {
       which = index;
     } else if (!recurrenceOnNextLine && index > 0) {

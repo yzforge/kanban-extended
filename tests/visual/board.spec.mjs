@@ -437,7 +437,9 @@ test('notes view creates per-note and project canvases with direction and increm
     direction: 'vertical',
   });
   await taskCard.locator('.kanban-plugin__item-markdown').click();
-  expect(await page.evaluate(() => window.openedFiles.at(-1).path)).toBe('docs/整理需求.md');
+  await expect
+    .poll(() => page.evaluate(() => window.openedFiles.at(-1).path))
+    .toBe('docs/整理需求.md');
 
   // Converted canvas-linked task card also shows clickable canvas icon both unhovered and hovered
   const canvasTaskCard = card(page, '数据集');
@@ -483,7 +485,9 @@ test('hover keeps titles stable, swimlane linked cards stay compact, and note fo
     expect(Math.abs(afterCard.height - beforeCard.height)).toBeLessThanOrEqual(1);
     await capture(page, info, name === '看板' ? 'hoverBoard' : 'hoverSwim');
     await c.locator('.kanban-plugin__item-markdown').click();
-    expect(await page.evaluate(() => window.openedFiles.at(-1).path)).toBe('docs/' + title + '.md');
+    await expect
+      .poll(() => page.evaluate(() => window.openedFiles.at(-1)?.path))
+      .toBe('docs/' + title + '.md');
   }
 
   // Linked swimlane card with both .md + .canvas must keep the exact same height as before linking
@@ -1052,4 +1056,283 @@ test('CRLF and tab indents survive edits and a board reload', async ({ page }) =
   expect(saved.replace(/\r\n/g, '')).not.toContain('\n');
   await openBoard(page, { markdown: saved });
   await expect(card(page, 'Parent').locator('.kp-subtask-progress')).toHaveText('1/2');
+});
+
+// Review cases use synthetic data and the same offline fixture as the project.
+for (const mode of ['priority', 'date', 'move', 'swim', 'view', 'filter']) {
+  test('Review inline draft survives ' + mode, async ({ page }) => {
+    const markdown = reviewBoard([
+      '- [ ] Title #P1 @{2026-12-20}',
+      '    - [ ] Child',
+      '',
+      '## Other',
+      '',
+      '- [ ] Two',
+    ]);
+    await openBoard(page, { markdown, lang: 'en', codeMirror: true });
+    if (mode === 'swim') await tab(page, 'Swimlane').click();
+    await page.locator('.kp-item-title-row').filter({ hasText: 'Title' }).first().dblclick();
+    const editor = page.locator('.cm-content');
+    await editor.press('ControlOrMeta+a');
+    const draft =
+      mode === 'priority'
+        ? 'Title #P2\n- [ ] Child'
+        : mode === 'date'
+          ? 'Title @{2026-12-21}\n- [ ] Child'
+          : 'Title\nmy unsaved draft';
+    await page.keyboard.insertText(draft);
+    const update = {
+      move: { laneIndex: 1 },
+      view: { body: 'other pane' },
+      filter: { body: 'other pane' },
+      priority: { priority: 'P0' },
+      swim: { priority: 'P0' },
+      date: { dueDateStr: '2026-12-27' },
+    }[mode];
+    await page.evaluate((u) => window.boardManager.updateItemMetadata([0, 0], u), update);
+    const committed = await source(page);
+    if (mode === 'priority' || mode === 'date') {
+      await page.getByLabel('Save card').click();
+      expect(await source(page)).toEqual(committed);
+      await expect(editor).toBeVisible();
+    } else {
+      if (mode === 'view') {
+        await tab(page, 'Table').click();
+        if ((await tab(page, 'Table').getAttribute('aria-selected')) === 'true')
+          await tab(page, 'Board').click();
+      }
+      if (mode === 'filter') {
+        const search = page.locator('.kp-search-input');
+        await search.fill('Two');
+        await expect(editor).not.toBeVisible();
+        await search.fill('');
+      }
+      // Accept a preserved editor or an explicit recovery UI exposing the unsaved text.
+      await expect(page.getByText('my unsaved draft', { exact: true }).first()).toBeVisible();
+      if (mode === 'move' || mode === 'swim') {
+        await page.getByLabel('Save card').click();
+        await expect(editor).toHaveCount(0);
+        expect(await source(page)).toContain('    my unsaved draft');
+      } else {
+        await editor.press('Escape');
+        await tab(page, 'Table').click();
+        await tab(page, 'Board').click();
+        await expect(editor).toHaveCount(0);
+        expect(await source(page)).toEqual(committed);
+      }
+    }
+  });
+}
+
+for (const mode of ['date', 'time', 'archive']) {
+  test('Review parent ' + mode + ' preserves child source', async ({ page }) => {
+    const title = mode === 'time' ? 'Parent @{2026-12-28}' : 'Parent';
+    await openBoard(page, {
+      markdown: reviewBoard(['- [ ] ' + title, '    - [ ] Child ^child']),
+      lang: 'en',
+    });
+    const [raw, due, time] = await page.evaluate((m) => window.probeMenu(m), mode);
+    expect(raw.split('\n').slice(1)).toEqual(['- [ ] Child ^child']);
+    if (mode === 'date') expect(due).toBe('2026-12-28');
+    if (mode === 'time') expect(time).toBe('14:00');
+    if (mode === 'archive') expect(raw.split('\n')[0]).toContain('2026-12-20');
+  });
+}
+
+for (const separator of ['---', '===', '***', '___']) {
+  test('Review unrelated edit retains parent marker above ' + separator, async ({ page }) => {
+    const parent = ['- [x] Parent', '    ' + separator, '    body'];
+    let markdown = reviewBoard([...parent, '- [ ] Other']);
+    for (const priority of ['P1', 'P2']) {
+      await openBoard(page, { markdown, lang: 'en' });
+      await page.evaluate(
+        (p) => window.boardManager.updateItemMetadata([0, 1], { priority: p }),
+        priority
+      );
+      markdown = await source(page);
+      expect(markdown).toContain(parent.join('\n'));
+    }
+  });
+}
+
+test('Review Tasks single-result toggle preserves parent ID and indent', async ({ page }) => {
+  const lines = ['- [ ] Parent ^parent', '  - [ ] Child ^child', '    - [ ] Nested'];
+  await openBoard(page, { markdown: reviewBoard(lines), lang: 'en' });
+  await page.evaluate(() => {
+    const p = window.app.plugins;
+    p.enabledPlugins.add('obsidian-tasks-plugin');
+    p.plugins['obsidian-tasks-plugin'] = {
+      apiV1: {
+        executeToggleTaskDoneCommand(line) {
+          return line.replace('[ ]', '[x]');
+        },
+      },
+    };
+  });
+  await page.locator('.kanban-plugin__item-prefix-button-wrapper input').check();
+  expect(await source(page)).toContain(lines.join('\n').replace('[ ] Parent', '[x] Parent'));
+});
+
+test('Review inline code percent signs leave later tasks interactive', async ({ page }) => {
+  const quote = String.fromCharCode(96);
+  await openBoard(page, {
+    markdown: reviewBoard(['- [ ] Title', '    example ' + quote + '%%' + quote, '    - [ ] Real']),
+    lang: 'en',
+  });
+  await page.locator('.kp-card-body input').press('Space');
+  expect(await source(page)).toContain('- [x] Real');
+});
+
+for (const mode of ['Board', 'Swimlane']) {
+  test('Review linked title edits without opening a file in ' + mode, async ({ page }) => {
+    await openBoard(page, {
+      markdown: reviewBoard(['- [ ] [[docs/Spec.md|Spec]] #P1']),
+      lang: 'en',
+      codeMirror: true,
+    });
+    await page.evaluate(async () => {
+      await window.app.vault.create('docs/Spec.md', '');
+      window.boardManager.forceRefresh();
+    });
+    await tab(page, mode).click();
+    await page.locator('.kp-item-title-row').dblclick({ position: { x: 22, y: 10 } });
+    await expect(page.locator('.cm-content')).toBeVisible();
+    // Allow the single-click timer to fire if the second click failed to cancel it.
+    await page.waitForTimeout(450);
+    expect(await page.evaluate(() => window.openedFiles)).toHaveLength(0);
+  });
+}
+
+test('Review late host render cannot replace newer preview', async ({ page }) => {
+  await openBoard(page);
+  const result = await page.evaluate(async () => {
+    let release;
+    const pending = new Promise((resolve) => {
+      release = resolve;
+    });
+    const Host = window.HostMarkdown;
+    const render = Host.render;
+    Host.render = async (app, text, el) => {
+      if (text === 'old') await pending;
+      el.textContent = text;
+    };
+    const preview = new window.BasicMarkdownRenderer(
+      { _loaded: true, app: window.app, file: { path: 'Demo.md' } },
+      'old'
+    );
+    try {
+      preview.load();
+      preview.set('new');
+      release();
+      await preview.renderCapability.promise;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      return [preview.containerEl.textContent, preview.markdown];
+    } finally {
+      preview.unload();
+      Host.render = render;
+    }
+  });
+  expect(result).toEqual(['new', 'new']);
+});
+
+test('smart lists use the host command or continue checked items in fallback CodeMirror', async ({
+  page,
+}) => {
+  for (const fallback of [false, true]) {
+    await openBoard(page, {
+      markdown: reviewBoard(['- [ ] Parent']),
+      lang: 'en',
+      codeMirror: true,
+    });
+    await page.evaluate((fallback) => {
+      window.app.vault.getConfig = (key) => key === 'smartIndentList';
+      if (fallback) window.boardManager.getAView().plugin.MarkdownEditor = null;
+    }, fallback);
+    await page.locator('.kp-item-title-row').dblclick();
+    const editor = page.locator('.cm-content');
+    await editor.press('ControlOrMeta+a');
+    await page.keyboard.insertText('Parent\n- [x] First');
+    await editor.press('Enter');
+    await page.keyboard.type('Next');
+    await page.getByLabel('Save card').click();
+    expect(await page.evaluate(() => !!window.nativeListCalled)).toBe(!fallback);
+    expect(await source(page)).toContain('Parent\n    - [x] First\n    - [ ] Next');
+  }
+});
+
+test('Tasks recurrence preserves original anchors once in either result order', async ({
+  page,
+}) => {
+  for (const nextLine of [false, true]) {
+    await openBoard(page, {
+      markdown: reviewBoard(['- [ ] Parent ^parent', '  - [ ] Child ^child']),
+      lang: 'en',
+    });
+    await page.evaluate((nextLine) => {
+      const p = window.app.plugins;
+      window.app.workspace.editorSuggest.suggests.push({
+        settings: { taskFormat: 'tasks', recurrenceOnNextLine: nextLine },
+      });
+      p.enabledPlugins.add('obsidian-tasks-plugin');
+      p.plugins['obsidian-tasks-plugin'] = {
+        apiV1: {
+          executeToggleTaskDoneCommand(line) {
+            const done = line.replace('[ ]', '[x]') + ' done';
+            return (nextLine ? [done, line] : [line, done]).join('\r\n') + '\r\n';
+          },
+        },
+      };
+    }, nextLine);
+    await page.locator('.kanban-plugin__item-prefix-button-wrapper input').check();
+    const saved = await source(page);
+    expect(saved).toContain('- [x] Parent done ^parent\n  - [ ] Child ^child');
+    expect(saved.match(/\^parent/g)).toHaveLength(1);
+    expect(saved.match(/\^child/g)).toHaveLength(1);
+    expect(saved).toContain('- [ ] Parent\n    - [ ] Child');
+  }
+});
+
+test('date and time edits and removals respect custom triggers and nested fields', async ({
+  page,
+}) => {
+  const child = '    - [ ] Child !{2026-12-24} !!{12:00} ^child';
+  await openBoard(page, {
+    markdown: reviewBoard(['- [ ] Parent ![[2026-12-23]] !!{11:00} ^parent', child]),
+    lang: 'en',
+  });
+  await page.evaluate(() => {
+    Object.assign(window.boardManager.getAView().plugin.settings, {
+      'date-trigger': '!',
+      'time-trigger': '!!',
+    });
+    window.boardManager.forceRefresh();
+    window.probeMenu('date');
+    window.probeMenu('time');
+  });
+  const saved = await source(page);
+  expect(saved).toContain('Parent !{2026-12-28} !!{14:00} ^parent\n' + child);
+  await page.evaluate(() => {
+    window.probeMenu('removeDate');
+    window.probeMenu('removeTime');
+  });
+  expect(await source(page)).toContain('Parent ^parent\n' + child);
+});
+
+test('bulk archive places dates on the parent even after reopening', async ({ page }) => {
+  const child = '  - [ ] Child ^child';
+  await openBoard(page, { markdown: reviewBoard(['- [x] Parent ^parent', child]), lang: 'en' });
+  await page.evaluate(async () => {
+    const manager = window.boardManager;
+    Object.assign(manager.getAView().plugin.settings, {
+      'archive-with-date': true,
+      'append-archive-date': true,
+    });
+    await manager.archiveCompletedCards();
+  });
+  const saved = await source(page);
+  expect(saved).toMatch(/Parent[^\n]*2026-12-20[^\n]* \^parent\n  - \[ \] Child \^child/);
+  await openBoard(page, { markdown: saved, lang: 'en' });
+  expect(await page.evaluate(() => window.boardManager.state.data.archive[0].data.blockId)).toBe(
+    'parent'
+  );
 });

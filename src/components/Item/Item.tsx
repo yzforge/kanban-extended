@@ -1,7 +1,6 @@
 import classcat from 'classcat';
 import { JSX, memo, useCallback, useContext, useEffect, useMemo, useRef } from 'preact/compat';
 import { Droppable, useNestedEntityPath } from 'src/dnd/components/Droppable';
-import { DndManagerContext } from 'src/dnd/components/context';
 import { useDragHandle } from 'src/dnd/managers/DragManager';
 import {
   createOrOpenTaskCanvas,
@@ -13,7 +12,7 @@ import { frontmatterKey } from 'src/parsers/common';
 
 import { KanbanContext, SearchContext } from '../context';
 import { c } from '../helpers';
-import { EditingState, Item, isEditing } from '../types';
+import { Item, isEditing } from '../types';
 import { ItemCheckbox } from './ItemCheckbox';
 import { ItemContent } from './ItemContent';
 import { useItemMenu } from './ItemMenu';
@@ -45,24 +44,11 @@ const ItemInner = memo(function ItemInner({
   isStatic,
 }: ItemInnerProps) {
   const { stateManager, boardModifiers, openTaskModal } = useContext(KanbanContext);
-  const inline = useInlineCardEditor(item);
+  const inline = useInlineCardEditor(item, isStatic);
   const { editState, setEditState } = inline;
 
-  const dndManager = useContext(DndManagerContext);
-
   useEffect(() => {
-    const handler = () => {
-      if (isEditing(editState)) setEditState(EditingState.cancel);
-    };
-
-    dndManager.dragManager.emitter.on('dragStart', handler);
-    return () => {
-      dndManager.dragManager.emitter.off('dragStart', handler);
-    };
-  }, [dndManager, editState]);
-
-  useEffect(() => {
-    if (item.data.forceEditMode) {
+    if (!isStatic && item.data.forceEditMode && !isEditing(editState)) {
       setEditState({ x: 0, y: 0 });
     }
   }, [item.data.forceEditMode]);
@@ -178,7 +164,7 @@ const ItemInner = memo(function ItemInner({
         />
         <ItemMenuButton
           editState={editState}
-          setEditState={setEditState}
+          onCancel={inline.cancel}
           onSave={inline.save}
           showMenu={showItemMenu}
           onQuickEdit={onOpenQuickEdit}

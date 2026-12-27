@@ -981,6 +981,12 @@ function splitFirstLine(titleRaw: string): [string, string] {
   return [titleRaw.slice(0, idx), titleRaw.slice(idx)];
 }
 
+// Keep the original line separator and every byte of the description.
+export function mapTaskTitle(raw: string, edit: (head: string) => string): string {
+  const [head, rest] = splitFirstLine(raw);
+  return edit(head) + rest;
+}
+
 // Only the first line contains task fields. Preserve indentation in nested Markdown.
 export function taskBody(raw: string): string {
   return splitFirstLine(raw)[1].replace(/^\r?\n/, '');
